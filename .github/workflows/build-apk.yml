@@ -9,7 +9,67 @@ permissions:
   contents: write
 
 jobs:
+  # Runs the app on an Android emulator against a fake PC server.
+  # "new" must pass before an APK is published; "baseline" (previous version)
+  # is only for comparison.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [ new, baseline ]
+    continue-on-error: ${{ matrix.variant == 'baseline' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Use previous app version
+        if: matrix.variant == 'baseline'
+        run: git checkout 25746b4 -- client
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build debug APK
+        working-directory: client
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew --no-daemon assembleDebug 2>&1 | tee build.log
+
+      - name: Report compile errors
+        if: failure()
+        working-directory: client
+        run: |
+          grep -E '^e: |error:|What went wrong' -A2 build.log | head -40 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Test on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: python3 .github/e2e/e2e_test.py client/app/build/outputs/apk/debug/app-debug.apk ${{ matrix.variant }} ${{ matrix.variant == 'baseline' && '--informational' || '' }}
+
   build:
+    needs: e2e
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,4 +106,4 @@ jobs:
           gh release create "plus-${{ github.run_number }}" Mousedroid-plus.apk \
             --target "${{ github.sha }}" \
             --title "Mousedroid+ (build ${{ github.run_number }})" \
-            --notes "Android APK. Works with the original Mousedroid PC server."
+            --notes "Android APK. Works with the original Mousedroid PC server. Tested on an Android emulator."

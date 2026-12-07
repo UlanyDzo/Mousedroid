@@ -190,6 +190,12 @@ class GestureHandler(
 
     override fun onTouch(p0: View?, p1: MotionEvent?): Boolean {
 
+        if (p1?.actionMasked == MotionEvent.ACTION_DOWN) {
+            // Don't let the side menu (DrawerLayout) take over touches that start on the touchpad:
+            // a finger resting near the left edge would otherwise cancel the gesture
+            p0?.parent?.requestDisallowInterceptTouchEvent(true)
+        }
+
         if (p1?.actionMasked == MotionEvent.ACTION_POINTER_UP && p1.pointerCount == 2) {
             if (state.scrolling) {
                 // Cancel scrolling when pointer is lifted up

@@ -52,6 +52,12 @@ class Touchpad : Fragment() {
         binding.btnLeftClick.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    // The side menu (DrawerLayout) treats a finger resting near the left edge
+                    // as the start of a swipe: after ~0.2 s it "peeks" and cancels every touch,
+                    // which released the button. Keep the menu out of this gesture.
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    setMenuSwipeLocked(true)
+
                     v.isPressed = true
                     v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     gestureHandler.heldButton = InputEvent.MouseButton.LEFT
@@ -62,6 +68,7 @@ class Touchpad : Fragment() {
                     v.isPressed = false
                     gestureHandler.heldButton = InputEvent.MouseButton.NONE
                     viewModel.setLeftButtonHeld(false)
+                    setMenuSwipeLocked(false)
                 }
             }
             true
@@ -99,7 +106,12 @@ class Touchpad : Fragment() {
             binding.btnLeftClick.isPressed = false
             gestureHandler.heldButton = InputEvent.MouseButton.NONE
             viewModel.setLeftButtonHeld(false)
+            setMenuSwipeLocked(false)
         }
+    }
+
+    private fun setMenuSwipeLocked(locked: Boolean) {
+        (parentFragment as? Input)?.setMenuSwipeLocked(locked)
     }
 
     override fun onDestroyView() {

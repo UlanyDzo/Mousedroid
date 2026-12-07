@@ -166,10 +166,15 @@
                 android:src="@drawable/ic_forward_10"
                 app:tint="@color/white" />
 
+            <!-- Back: like the thumb button on a mouse (sends Alt+Left) -->
             <ImageButton
+                android:id="@+id/btnBack"
                 android:layout_width="50dp"
                 android:layout_height="50dp"
                 android:background="@drawable/rounded_control"
+                android:contentDescription="Back"
+                android:onClick="@{viewmodel::onMediaButtonClick}"
+                android:src="@drawable/ic_nav_back"
                 app:tint="@color/white" />
 
             <ImageButton
@@ -199,10 +204,15 @@
                 android:src="@drawable/ic_volume_up"
                 app:tint="@color/white" />
 
+            <!-- Forward: like the second thumb button on a mouse (sends Alt+Right) -->
             <ImageButton
+                android:id="@+id/btnForward"
                 android:layout_width="50dp"
                 android:layout_height="50dp"
                 android:background="@drawable/rounded_control"
+                android:contentDescription="Forward"
+                android:onClick="@{viewmodel::onMediaButtonClick}"
+                android:src="@drawable/ic_nav_forward"
                 app:tint="@color/white" />
 
         </com.google.android.material.chip.ChipGroup>

@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""
+End-to-end test of Mousedroid+ on an Android emulator.
+
+A fake PC server (same protocol as the real Mousedroid server: TCP for the
+connection, UDP for input events) runs on the CI machine, the app connects to
+it at 10.0.2.2, and real multi-touch is injected with sendevent.
+
+Checks:
+  hold_left_edge / hold_left_center  Left held with one finger while another
+                                     finger moves on the touchpad -> the server
+                                     must get DOWN, then MOVEs, then UP.
+  back / forward                     the two new tiles send Alt+Left / Alt+Right.
+  reconnect                          app goes to background, server drops the
+                                     connection, app is reopened -> it connects
+                                     again by itself and stays on the touchpad.
+
+Usage: e2e_test.py <apk> <label> [--informational]
+Results are printed as GitHub annotations.
+"""
+import base64
+import json
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+import xml.etree.ElementTree as ET
+
+PKG = "com.darusc.mousedroid.plus"
+PORT = 6969
+DOWN, UP, MOVE, KEYPRESS = 0x03, 0x04, 0x05, 0x07
+NAMES = {0x01: "LCLICK", 0x02: "RCLICK", DOWN: "DOWN", UP: "UP", MOVE: "MOVE",
+         0x06: "SCROLL", KEYPRESS: "KEY", 0x08: "HSCROLL", 0x09: "ZOOM", 0x0A: "MEDIA"}
+
+packets = []      # (time, bytes) received over UDP
+connections = []  # (time, socket, device details)
+lock = threading.Lock()
+
+
+# ---------------------------------------------------------------- fake server
+def tcp_server():
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("0.0.0.0", PORT))
+    srv.listen(5)
+    while True:
+        conn, addr = srv.accept()
+        conn.settimeout(3)
+        try:
+            details = conn.recv(256).decode(errors="replace")
+        except Exception:
+            details = ""
+        conn.settimeout(None)
+        with lock:
+            connections.append((time.time(), conn, details))
+        print(f"[server] TCP connection #{len(connections)} from {addr}: {details!r}", flush=True)
+
+
+def udp_server():
+    srv = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("0.0.0.0", PORT))
+    while True:
+        data, _ = srv.recvfrom(256)
+        with lock:
+            packets.append((time.time(), data))
+
+
+# ---------------------------------------------------------------- adb helpers
+def adb(*args, timeout=120):
+    r = subprocess.run(["adb", *args], capture_output=True, text=True, timeout=timeout)
+    return r.stdout + r.stderr
+
+
+def sh(cmd, timeout=120):
+    return adb("shell", cmd, timeout=timeout)
+
+
+def wait_for(cond, timeout, step=0.5):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(step)
+    return cond()
+
+
+def ui_nodes():
+    sh("uiautomator dump /sdcard/ui.xml")
+    xml = sh("cat /sdcard/ui.xml")
+    start = xml.find("<hierarchy")
+    nodes = {}
+    if start < 0:
+        return nodes
+    try:
+        root = ET.fromstring(xml[start:xml.rfind("</hierarchy>") + len("</hierarchy>")])
+    except ET.ParseError:
+        return nodes
+    for n in root.iter("node"):
+        rid = n.get("resource-id", "")
+        if ":id/" in rid:
+            b = [int(v) for v in re.findall(r"-?\d+", n.get("bounds", ""))]
+            if len(b) == 4:
+                nodes[rid.split(":id/")[1]] = b
+    return nodes
+
+
+def center(b):
+    return (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+
+
+def touch_device():
+    out = sh("getevent -lp")
+    for block in out.split("add device")[1:]:
+        if "ABS_MT_POSITION_X" not in block:
+            continue
+        dev = re.search(r"(/dev/input/event\d+)", block).group(1)
+        mx = int(re.search(r"ABS_MT_POSITION_X[^\n]*?max (\d+)", block).group(1))
+        my = int(re.search(r"ABS_MT_POSITION_Y[^\n]*?max (\d+)", block).group(1))
+        return dev, mx, my, "ABS_MT_PRESSURE" in block, "ABS_MT_SLOT" in block
+    raise RuntimeError("no multitouch device:\n" + out)
+
+
+def screen_size():
+    out = sh("wm size")
+    m = re.findall(r"(\d+)x(\d+)", out)
+    w, h = m[-1]
+    return int(w), int(h)
+
+
+def hold_left_and_drag(td, size, hold_xy, pad_xy, steps=15, dx=25):
+    """Finger 0 holds Left, finger 1 moves on the touchpad (multi-touch protocol B)."""
+    dev, mx, my, has_pressure, _ = td
+    w, h = size
+
+    def sx(x):
+        return int(x * mx / max(w - 1, 1))
+
+    def sy(y):
+        return int(y * my / max(h - 1, 1))
+
+    cmds = []
+
+    def ev(t, c, v):
+        cmds.append(f"sendevent {dev} {t} {c} {v}")
+
+    def syn():
+        ev(0, 0, 0)
+
+    hx, hy = hold_xy
+    px, py = pad_xy
+    # finger 0 down on Left
+    ev(3, 47, 0); ev(3, 57, 100); ev(3, 53, sx(hx)); ev(3, 54, sy(hy))
+    if has_pressure:
+        ev(3, 58, 60)
+    ev(1, 330, 1); syn()
+    cmds.append("sleep 0.7")  # longer than the side menu's 160 ms "peek" delay
+    # finger 1 down on the touchpad
+    ev(3, 47, 1); ev(3, 57, 101); ev(3, 53, sx(px)); ev(3, 54, sy(py))
+    if has_pressure:
+        ev(3, 58, 60)
+    syn()
+    cmds.append("sleep 0.1")
+    for i in range(1, steps + 1):
+        ev(3, 47, 1); ev(3, 53, sx(px + i * dx)); syn()
+        cmds.append("sleep 0.03")
+    cmds.append("sleep 0.2")
+    # lift touchpad finger, then Left finger
+    ev(3, 47, 1); ev(3, 57, -1); syn()
+    cmds.append("sleep 0.2")
+    ev(3, 47, 0); ev(3, 57, -1); ev(1, 330, 0); syn()
+    out = sh("; ".join(cmds), timeout=180)
+    if "Permission denied" in out or "could not open" in out:
+        raise RuntimeError("sendevent failed: " + out[:300])
+
+
+def packets_since(t0):
+    with lock:
+        return [p for t, p in packets if t >= t0]
+
+
+def summarize(pk):
+    seq = []
+    for p in pk:
+        name = NAMES.get(p[0], hex(p[0])) if p else "?"
+        if seq and seq[-1][0] == name:
+            seq[-1][1] += 1
+        else:
+            seq.append([name, 1])
+    return " ".join(n if c == 1 else f"{n}x{c}" for n, c in seq)
+
+
+def analyze_drag(pk):
+    codes = [p[0] for p in pk if p]
+    if DOWN not in codes:
+        return False, "no DOWN"
+    i = codes.index(DOWN)
+    rest = codes[i + 1:]
+    j = rest.index(UP) if UP in rest else len(rest)
+    moves_while_down = sum(1 for c in rest[:j] if c == MOVE)
+    ok = moves_while_down >= 5 and UP in rest
+    return ok, f"moves while held={moves_while_down}, released={'yes' if UP in rest else 'NO'}"
+
+
+def seed_prefs():
+    xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
+           '    <string name="wifi_address">10.0.2.2</string>\n'
+           '    <string name="wifi_name">CI-PC</string>\n'
+           '    <boolean name="auto_reconnect" value="true" />\n</map>\n')
+    b64 = base64.b64encode(xml.encode()).decode()
+    return sh(f"run-as {PKG} sh -c 'mkdir -p shared_prefs && echo {b64} | base64 -d > shared_prefs/reconnect.xml && ls -l shared_prefs'")
+
+
+def launch():
+    sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1")
+
+
+def crashes():
+    log = adb("logcat", "-d", "-b", "crash")
+    return "\n".join(l for l in log.splitlines() if PKG in l or "FATAL" in l or "Exception" in l)[:600]
+
+
+# ---------------------------------------------------------------- main
+def main():
+    apk, label = sys.argv[1], sys.argv[2]
+    informational = "--informational" in sys.argv
+    results = {}
+
+    threading.Thread(target=tcp_server, daemon=True).start()
+    threading.Thread(target=udp_server, daemon=True).start()
+
+    adb("wait-for-device")
+    sh("svc wifi enable; svc data disable")
+    sh("cmd overlay enable com.android.internal.systemui.navbar.gestural")  # like most phones today
+    sh("settings put system screen_off_timeout 1800000")
+    adb("logcat", "-c", "-b", "all")
+    time.sleep(5)
+
+    adb("uninstall", PKG)
+    print(adb("install", "-g", apk), flush=True)
+    print("[prefs]", seed_prefs(), flush=True)
+    launch()
+
+    if not wait_for(lambda: len(connections) >= 1, 45):
+        print(sh("dumpsys connectivity | grep -i -m5 'NetworkAgentInfo'"))
+        results["connect"] = (False, "app did not connect to the server")
+        return report(label, results, informational)
+    results["connect"] = (True, connections[0][2])
+    time.sleep(3)
+
+    nodes = ui_nodes()
+    print("[ui]", json.dumps(nodes), flush=True)
+    left = nodes.get("btnLeftClick")
+    pad = nodes.get("touchpadSensor") or nodes.get("touchpadContainer")
+    if not left or not pad:
+        results["ui"] = (False, f"touchpad screen not found: {sorted(nodes)}")
+        return report(label, results, informational)
+
+    td = touch_device()
+    size = screen_size()
+    print(f"[touch] device={td} screen={size}", flush=True)
+    lcx, lcy = center(left)
+    pad_start = (pad[0] + (pad[2] - pad[0]) // 4, (pad[1] + pad[3]) // 2)
+
+    for name, hold in (("hold_left_edge", (left[0] + 6, lcy)), ("hold_left_center", (lcx, lcy))):
+        t0 = time.time()
+        hold_left_and_drag(td, size, hold, pad_start)
+        time.sleep(1.5)
+        pk = packets_since(t0)
+        ok, why = analyze_drag(pk)
+        results[name] = (ok, f"{why}; server got: {summarize(pk)}")
+        time.sleep(1)
+
+    # Back / Forward tiles
+    nodes = ui_nodes()
+    if "btnBack" not in nodes and "btnToggleMedia" in nodes:
+        sh("input tap %d %d" % center(nodes["btnToggleMedia"]))
+        time.sleep(1)
+        nodes = ui_nodes()
+    for name, rid, key in (("back", "btnBack", 0x50), ("forward", "btnForward", 0x4F)):
+        if rid not in nodes:
+            results[name] = (None, "tile not in this build")
+            continue
+        t0 = time.time()
+        sh("input tap %d %d" % center(nodes[rid]))
+        time.sleep(1.5)
+        pk = packets_since(t0)
+        hit = any(len(p) >= 3 and p[0] == KEYPRESS and p[1] == key and p[2] == 0x04 for p in pk)
+        results[name] = (hit, f"server got: {summarize(pk)} {[list(p) for p in pk if p and p[0] == KEYPRESS]}")
+
+    # Reconnect after the app was in the background and the connection dropped
+    n0 = len(connections)
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(2)
+    try:
+        connections[-1][1].shutdown(socket.SHUT_RDWR)
+        connections[-1][1].close()
+    except OSError:
+        pass
+    time.sleep(4)
+    launch()
+    reconnected = wait_for(lambda: len(connections) > n0, 20)
+    time.sleep(3)
+    on_touchpad = "btnLeftClick" in ui_nodes()
+    results["reconnect"] = (reconnected and on_touchpad,
+                            f"reconnected={reconnected}, back on touchpad={on_touchpad}")
+
+    c = crashes()
+    if c:
+        results["no_crash"] = (False, c.replace("\n", " | "))
+    return report(label, results, informational)
+
+
+def report(label, results, informational):
+    failed = [k for k, (ok, _) in results.items() if ok is False]
+    for k, (ok, why) in results.items():
+        status = "PASS" if ok else ("SKIP" if ok is None else "FAIL")
+        level = "notice" if ok is not False else ("warning" if informational else "error")
+        msg = f"[{label}] {k}: {status} - {why}".replace("\n", " ")[:900]
+        print(f"::{level} title={label} {k}::{msg}", flush=True)
+    if failed and not informational:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

@@ -2,6 +2,8 @@ package com.darusc.mousedroid.viewmodels
 
 import android.view.View
 import com.darusc.mousedroid.R
+import com.darusc.mousedroid.layouts.KeyboardLayout
+import com.darusc.mousedroid.layouts.Keycode
 import com.darusc.mousedroid.mkinput.InputEvent
 import com.darusc.mousedroid.networking.ConnectionManager
 
@@ -26,6 +28,10 @@ class TouchpadViewModel: BaseViewModel<TouchpadViewModel.State, TouchpadViewMode
             R.id.btnVolUp -> connectionManager.send(InputEvent.MediaEvent(InputEvent.MediaAction.VOLUME_UP))
             R.id.btnVolOff -> connectionManager.send(InputEvent.MediaEvent(InputEvent.MediaAction.VOLUME_MUTE))
             R.id.btnReplay10 -> connectionManager.send(InputEvent.MediaEvent(InputEvent.MediaAction.REPLAY))
+            // Back / forward like the thumb buttons on a mouse. Sent as Alt+Left / Alt+Right,
+            // which the original PC server already supports (browsers, File Explorer, most apps)
+            R.id.btnBack -> connectionManager.send(InputEvent.KeyPress(listOf(KeyboardLayout.Key(Keycode.MOD_LEFT_ALT, Keycode.KEY_LEFT))))
+            R.id.btnForward -> connectionManager.send(InputEvent.KeyPress(listOf(KeyboardLayout.Key(Keycode.MOD_LEFT_ALT, Keycode.KEY_RIGHT))))
         }
     }
 

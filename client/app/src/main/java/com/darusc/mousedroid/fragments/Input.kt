@@ -16,6 +16,7 @@ import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.databinding.DataBindingUtil
+import androidx.drawerlayout.widget.DrawerLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
@@ -217,6 +218,17 @@ class Input: Fragment() {
         val imm = requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(view?.windowToken, 0)
         view?.clearFocus()
+    }
+
+    /**
+     * Stop the side menu from reacting to swipes / edge touches (it can still be opened
+     * with the menu button). Used while the Left button is held so the menu can't cancel it.
+     */
+    fun setMenuSwipeLocked(locked: Boolean) {
+        if (!::binding.isInitialized) return
+        binding.drawerLayout.setDrawerLockMode(
+            if (locked) DrawerLayout.LOCK_MODE_LOCKED_CLOSED else DrawerLayout.LOCK_MODE_UNLOCKED
+        )
     }
 
     override fun onDestroy() {
