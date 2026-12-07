@@ -136,6 +136,7 @@ class GestureHandler(
                 distanceX: Float,
                 distanceY: Float
             ): Boolean {
+                android.util.Log.d("MDTEST", "scroll e1n=${e1?.pointerCount} e2n=${e2.pointerCount} dx=$distanceX dy=$distanceY")
                 if ((e1?.pointerCount == 2 || e2.pointerCount == 2) || System.currentTimeMillis() - state.lastScrolled < EV_DELAY_MILLIS) {
                     if (abs(distanceX) < SCROLL_TRESHOLD && abs(distanceY) < SCROLL_TRESHOLD) {
                         return super.onScroll(e1, e2, distanceX, distanceY)
@@ -189,6 +190,7 @@ class GestureHandler(
     private var doubleTapRunnable: Runnable? = null
 
     override fun onTouch(p0: View?, p1: MotionEvent?): Boolean {
+        p1?.let { android.util.Log.d("MDTEST", "pad ${MotionEvent.actionToString(it.action)} n=${it.pointerCount} held=$heldButton") }
 
         if (p1?.actionMasked == MotionEvent.ACTION_DOWN) {
             // Don't let the side menu (DrawerLayout) take over touches that start on the touchpad:

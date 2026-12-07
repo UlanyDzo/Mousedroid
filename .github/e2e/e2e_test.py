@@ -202,6 +202,41 @@ def hold_left_and_drag(td, size, hold_xy, pad_xy, steps=15, dx=25):
         raise RuntimeError("sendevent failed: " + out[:300])
 
 
+def drag_only(td, size, pad_xy, steps=15, dx=25):
+    """Control: one finger moving on the touchpad, nothing held."""
+    dev, mx, my, has_pressure = td[0], td[1], td[2], td[3]
+    w, h = size
+    sx = lambda x: int(x * mx / max(w - 1, 1))
+    sy = lambda y: int(y * my / max(h - 1, 1))
+    px, py = pad_xy
+    c = [f"sendevent {dev} 3 47 0", f"sendevent {dev} 3 57 300", f"sendevent {dev} 3 53 {sx(px)}",
+         f"sendevent {dev} 3 54 {sy(py)}"] + ([f"sendevent {dev} 3 58 60"] if has_pressure else []) + \
+        [f"sendevent {dev} 1 330 1", f"sendevent {dev} 0 0 0", "sleep 0.1"]
+    for i in range(1, steps + 1):
+        c += [f"sendevent {dev} 3 47 0", f"sendevent {dev} 3 53 {sx(px + i * dx)}", f"sendevent {dev} 0 0 0", "sleep 0.03"]
+    c += [f"sendevent {dev} 3 47 0", f"sendevent {dev} 3 57 -1", f"sendevent {dev} 1 330 0", f"sendevent {dev} 0 0 0"]
+    sh("; ".join(c), timeout=180)
+
+
+def timed(t0):
+    with lock:
+        return " ".join(f"{NAMES.get(p[0], hex(p[0]))}@{t - t0:.2f}" for t, p in packets if t >= t0 and p)[:400]
+
+
+def mdlog():
+    out = adb("logcat", "-d", "-s", "MDTEST:D")
+    lines = [l.split("MDTEST", 1)[-1].lstrip(": ") for l in out.splitlines() if "MDTEST" in l]
+    # collapse repeated MOVE lines
+    res = []
+    for l in lines:
+        key = l.split(" id")[0] if l.startswith("win ACTION_MOVE") else l.split(" dx=")[0] if l.startswith("scroll") else l
+        if res and res[-1][0] == key:
+            res[-1][1] += 1
+        else:
+            res.append([key, 1, l])
+    return "\n".join(f"  {r[2]}" + (f"   (x{r[1]})" if r[1] > 1 else "") for r in res)
+
+
 def packets_since(t0):
     with lock:
         return [p for t, p in packets if t >= t0]
@@ -293,14 +328,27 @@ def main():
     lcx, lcy = center(left)
     pad_start = (pad[0] + (pad[2] - pad[0]) // 4, (pad[1] + pad[3]) // 2)
 
+    # Control: plain one-finger drag on the touchpad
+    adb("logcat", "-c")
+    t0 = time.time()
+    drag_only(td, size, pad_start)
+    time.sleep(1.5)
+    pk = packets_since(t0)
+    moves = sum(1 for p in pk if p and p[0] == MOVE)
+    results["drag_only"] = (moves >= 5, f"moves={moves}; server got: {summarize(pk)}")
+    print("[drag_only] app log:\n" + mdlog(), flush=True)
+    time.sleep(1)
+
     # "edge": the left part of the button, inside the side menu's edge-swipe zone
     for name, hold in (("hold_left_edge", (left[0] + 2, lcy)), ("hold_left_center", (lcx, lcy))):
+        adb("logcat", "-c")
         t0 = time.time()
         hold_left_and_drag(td, size, hold, pad_start)
         time.sleep(1.5)
         pk = packets_since(t0)
         ok, why = analyze_drag(pk)
-        results[name] = (ok, f"{why}; server got: {summarize(pk)}")
+        results[name] = (ok, f"{why}; server got: {timed(t0)}")
+        print(f"[{name}] app log:\n" + mdlog(), flush=True)
         time.sleep(1)
 
     # Back / Forward tiles
