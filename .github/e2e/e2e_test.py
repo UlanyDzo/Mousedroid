@@ -232,6 +232,9 @@ def main():
     threading.Thread(target=udp_server, daemon=True).start()
 
     adb("wait-for-device")
+    print("[root]", adb("root"), flush=True)  # sendevent needs root on emulator images
+    time.sleep(3)
+    adb("wait-for-device")
     sh("svc wifi enable; svc data disable")
     sh("cmd overlay enable com.android.internal.systemui.navbar.gestural")  # like most phones today
     sh("settings put system screen_off_timeout 1800000")
@@ -264,7 +267,8 @@ def main():
     lcx, lcy = center(left)
     pad_start = (pad[0] + (pad[2] - pad[0]) // 4, (pad[1] + pad[3]) // 2)
 
-    for name, hold in (("hold_left_edge", (left[0] + 6, lcy)), ("hold_left_center", (lcx, lcy))):
+    # "edge": the left part of the button, inside the side menu's edge-swipe zone
+    for name, hold in (("hold_left_edge", (left[0] + 2, lcy)), ("hold_left_center", (lcx, lcy))):
         t0 = time.time()
         hold_left_and_drag(td, size, hold, pad_start)
         time.sleep(1.5)
@@ -325,4 +329,10 @@ def report(label, results, informational):
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as e:
+        print(f"::error title=e2e crashed::{type(e).__name__}: {e}".replace("\n", " ")[:900], flush=True)
+        raise
