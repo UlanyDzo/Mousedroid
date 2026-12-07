@@ -21,7 +21,7 @@ android {
 
     // Fixed key so every new build installs as an update over the previous one
     signingConfigs {
-        plus {
+        mousedroidPlus {
             storeFile file('mousedroid-plus.jks')
             storePassword 'mousedroidplus'
             keyAlias 'mousedroidplus'
@@ -31,7 +31,7 @@ android {
 
     buildTypes {
         release {
-            signingConfig signingConfigs.plus
+            signingConfig signingConfigs.mousedroidPlus
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
