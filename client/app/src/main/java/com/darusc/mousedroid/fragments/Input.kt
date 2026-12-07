@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
+import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
@@ -100,7 +101,8 @@ class Input: Fragment() {
                 }
                 R.id.mode_disconnect -> {
                     closeSoftKeyboard()
-                    connectionViewModel.disconnect()
+                    // Explicit disconnect: stop reconnecting automatically
+                    connectionViewModel.disconnect(userInitiated = true)
                     findNavController().navigateUp()
                 }
                 R.id.mode_change_layout -> {
@@ -133,6 +135,10 @@ class Input: Fragment() {
                         when(it) {
                             is ConnectionViewModel.Event.NavigateToInput -> { }
                             is ConnectionViewModel.Event.NavigateToMain -> findNavController().popBackStack(R.id.mainFragment, false)
+                            is ConnectionViewModel.Event.AutoReconnectFailed -> {
+                                Toast.makeText(context, "Couldn't reconnect to ${it.hostName}", Toast.LENGTH_SHORT).show()
+                                findNavController().popBackStack(R.id.mainFragment, false)
+                            }
                             is ConnectionViewModel.Event.ConnectionDisconnected -> {
                                 val pview = showPopupDialog(R.layout.connection_disconnected_fragment)
                                 pview?.apply {
@@ -215,6 +221,9 @@ class Input: Fragment() {
 
     override fun onDestroy() {
         super.onDestroy()
-        connectionViewModel.disconnect()
+        // Keep the connection through configuration changes (dark mode, screen size...)
+        if (activity?.isChangingConfigurations != true) {
+            connectionViewModel.disconnect(userInitiated = false)
+        }
     }
 }

@@ -9,17 +9,29 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.darusc.mousedroid"
+        // Separate id so it installs next to the original Mousedroid app
+        applicationId "com.darusc.mousedroid.plus"
         minSdk 28
         targetSdk 34
-        versionCode 5
-        versionName "1.5"
+        versionCode 6
+        versionName "1.5-plus"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Fixed key so every new build installs as an update over the previous one
+    signingConfigs {
+        plus {
+            storeFile file('mousedroid-plus.jks')
+            storePassword 'mousedroidplus'
+            keyAlias 'mousedroidplus'
+            keyPassword 'mousedroidplus'
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig signingConfigs.plus
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

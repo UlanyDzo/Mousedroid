@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.PopupWindow
 import android.widget.TextView
+import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.annotation.RequiresPermission
 import androidx.constraintlayout.widget.ConstraintLayout
@@ -138,6 +139,8 @@ class DeviceList : Fragment() {
                             is ConnectionViewModel.Event.NavigateToMain -> findNavController().popBackStack(R.id.mainFragment, false)
                             is ConnectionViewModel.Event.ConnectionDisconnected -> showPopupDialog(R.layout.connection_disconnected_fragment)
                             is ConnectionViewModel.Event.ConnectionFailed -> showPopupDialog(R.layout.connection_failed_fragment)
+                            is ConnectionViewModel.Event.AutoReconnectFailed ->
+                                Toast.makeText(context, "Couldn't reconnect to ${it.hostName}", Toast.LENGTH_SHORT).show()
                             else -> { }
                         }
                     }

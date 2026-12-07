@@ -6,6 +6,7 @@ import com.darusc.mousedroid.networking.Connection
 import com.darusc.mousedroid.networking.toSocketReport
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -35,7 +36,10 @@ class TCPConnection(
 
     init {
         try {
-            socket = Socket(ipAddress, port)
+            // Short timeout: on a home network a server answers in milliseconds,
+            // and a computer that is off shouldn't keep the app waiting for half a minute
+            socket = Socket()
+            socket.connect(InetSocketAddress(ipAddress, port), CONNECT_TIMEOUT_MS)
 
             outputStream = socket.getOutputStream()
             inputStream = socket.getInputStream()
@@ -68,16 +72,21 @@ class TCPConnection(
         val buf = ByteArray(15)
         while (running.get()) {
             try {
-                val bytes = inputStream?.read(buf)
-                // When connected over ADB stream end of file might be reached
-                if(isOverAdb && bytes == -1) {
-                    onDisconnected()
+                val bytes = inputStream?.read(buf) ?: -1
+                // End of stream: the server closed the connection (WIFI) or ADB dropped (USB).
+                // Previously only handled for ADB, so over WIFI the loop spun forever
+                // and the app never noticed the server was gone.
+                if (bytes == -1) {
+                    if (running.get()) onDisconnected()
                     break
                 }
-                listener.onBytesReceived(buf, bytes ?: 0)
+                listener.onBytesReceived(buf, bytes)
             } catch (e: Exception) {
-                Log.e(TAG, "Error while reading. Closing socket. ${e.message}")
-                onDisconnected()
+                // Only report it if we didn't close the socket ourselves
+                if (running.get()) {
+                    Log.e(TAG, "Error while reading. Closing socket. ${e.message}")
+                    onDisconnected()
+                }
                 break
             }
         }
@@ -85,8 +94,14 @@ class TCPConnection(
 
     override fun close() {
         running.set(false)
-        socket.close()
-        thread.join()
+        try { socket.close() } catch (_: Exception) {}
+        if (Thread.currentThread() != thread) {
+            thread.join(1000)
+        }
+    }
+
+    companion object {
+        private const val CONNECT_TIMEOUT_MS = 3000
     }
 
     private fun onDisconnected() {

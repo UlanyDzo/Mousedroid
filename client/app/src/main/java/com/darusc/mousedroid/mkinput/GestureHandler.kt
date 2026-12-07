@@ -37,6 +37,14 @@ class GestureHandler(
     private val state = State(false, 0, false, 0, false, InputEvent.MouseButton.NONE)
 
     /**
+     * Mouse button currently held down with an on-screen button (e.g. the "Left" button).
+     * While it is held, moving a finger on the touchpad drags with that button pressed,
+     * and taps on the touchpad are ignored so they don't release the held button.
+     */
+    @Volatile
+    var heldButton: InputEvent.MouseButton = InputEvent.MouseButton.NONE
+
+    /**
      * Detector used for detecting scaling (pinch to zoom)
      */
     private val scaleDetector: ScaleGestureDetector =
@@ -81,6 +89,10 @@ class GestureHandler(
     private val gestureDetector: GestureDetectorCompat =
         GestureDetectorCompat(context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapUp(e: MotionEvent): Boolean {
+                // A tap while a button is held would send down+up and drop the held button
+                if (heldButton != InputEvent.MouseButton.NONE) {
+                    return super.onSingleTapUp(e)
+                }
                 // Post a runnable that sends a click event after a set delay
                 // onDoubleTap will cancel it when called
                 singleTapRunnable = Runnable {
@@ -91,6 +103,9 @@ class GestureHandler(
             }
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (heldButton != InputEvent.MouseButton.NONE) {
+                    return false
+                }
                 // Cancel the click event from the single tap
                 singleTapRunnable?.let { handler.removeCallbacks(it) }
 
@@ -151,11 +166,15 @@ class GestureHandler(
                     }
                 } else {
                     // We consider to be just moving if there is 1 pointer in both events
+                    // Report the pressed button so bluetooth HID keeps it down while moving
+                    val pressed =
+                        if (state.activeMouseWhileDragging != InputEvent.MouseButton.NONE) state.activeMouseWhileDragging
+                        else heldButton
                     sendInputCallback(
                         InputEvent.MouseMove(
                             distanceX.toInt().coerceIn(-128, 127),
                             distanceY.toInt().coerceIn(-128, 127),
-                            state.activeMouseWhileDragging
+                            pressed
                         )
                     )
                 }

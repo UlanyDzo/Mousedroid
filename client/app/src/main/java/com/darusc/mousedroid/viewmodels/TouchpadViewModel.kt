@@ -29,6 +29,22 @@ class TouchpadViewModel: BaseViewModel<TouchpadViewModel.State, TouchpadViewMode
         }
     }
 
+    /**
+     * Press or release the left mouse button (uses the existing DOWN/UP commands,
+     * so it works with the unmodified PC server).
+     */
+    fun setLeftButtonHeld(held: Boolean) {
+        connectionManager.sendOrdered(InputEvent.MouseDragState(InputEvent.MouseButton.LEFT, held))
+        if (!held) {
+            // Send the release a second time a moment later. Wi-Fi events go over UDP,
+            // and a lost release would leave the button stuck on the computer.
+            connectionManager.sendOrdered(
+                InputEvent.MouseDragState(InputEvent.MouseButton.LEFT, false),
+                delayMillis = 60
+            )
+        }
+    }
+
     fun onMouseButtonClick(view: View) {
         when(view.id) {
             R.id.btnLeftClick -> connectionManager.send(InputEvent.MouseClick(InputEvent.MouseButton.LEFT))

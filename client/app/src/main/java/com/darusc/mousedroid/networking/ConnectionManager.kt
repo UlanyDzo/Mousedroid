@@ -12,6 +12,7 @@ import com.darusc.mousedroid.networking.sockets.UDPConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 
 class ConnectionManager private constructor() : Connection.Listener, BatteryMonitor.Listener {
 
@@ -44,9 +45,9 @@ class ConnectionManager private constructor() : Connection.Listener, BatteryMoni
 
     private var connectionStateCallback: ConnectionStateCallback? = null
 
-    private var tcpConn: TCPConnection? = null
-    private var udpConn: UDPConnection? = null
-    private var btConn: BluetoothConnection? = null
+    @Volatile private var tcpConn: TCPConnection? = null
+    @Volatile private var udpConn: UDPConnection? = null
+    @Volatile private var btConn: BluetoothConnection? = null
 
     /**
      * Active connection. UDP is prioritized over TCP
@@ -96,15 +97,22 @@ class ConnectionManager private constructor() : Connection.Listener, BatteryMoni
     fun connectWIFI(ipAddress: String, port: Int, deviceDetails: String) {
         connectionStateCallback?.onConnectionInitiated(Connection.Mode.WIFI)
         CoroutineScope(Dispatchers.IO).launch {
+            var tcp: TCPConnection? = null
+            var udp: UDPConnection? = null
             try {
-                tcpConn = TCPConnection(ipAddress, port, false, this@ConnectionManager)
-                udpConn = UDPConnection(ipAddress, port)
-                tcpConn!!.sendBytes(deviceDetails.toByteArray())
-                onConnected(Connection.Mode.WIFI, ipAddress)
-            } catch (e: Connection.ConnectionFailedException) {
+                tcp = TCPConnection(ipAddress, port, false, this@ConnectionManager)
+                udp = UDPConnection(ipAddress, port)
+                tcp.sendBytes(deviceDetails.toByteArray())
+            } catch (e: Exception) {
                 Log.e(TAG, "Connection manager: ${e.message}")
+                try { udp?.close() } catch (_: Exception) {}
+                try { tcp?.close() } catch (_: Exception) {}
                 connectionStateCallback?.onConnectionFailed(Connection.Mode.WIFI)
+                return@launch
             }
+            tcpConn = tcp
+            udpConn = udp
+            onConnected(Connection.Mode.WIFI, ipAddress)
         }
     }
 
@@ -147,15 +155,38 @@ class ConnectionManager private constructor() : Connection.Listener, BatteryMoni
      * Close active connection
      */
     fun disconnect() {
-        CoroutineScope(Dispatchers.IO).launch {
-            connected = false
-            udpConn?.close()
-            tcpConn?.close()
-            btConn?.close()
+        // Detach the current connections right away and close them in the background,
+        // so a quick reconnect can't have its new connection closed by this call
+        connected = false
+        val udp = udpConn
+        val tcp = tcpConn
+        val bt = btConn
+        udpConn = null
+        tcpConn = null
+        btConn = null
 
-            udpConn = null
-            tcpConn = null
-            btConn = null
+        CoroutineScope(Dispatchers.IO).launch {
+            try { udp?.close() } catch (e: Exception) { Log.e(TAG, "UDP close: ${e.message}") }
+            try { tcp?.close() } catch (e: Exception) { Log.e(TAG, "TCP close: ${e.message}") }
+            try { bt?.close() } catch (e: Exception) { Log.e(TAG, "BT close: ${e.message}") }
+        }
+    }
+
+    /**
+     * Single thread for mouse button press/release events so they always
+     * reach the computer in the order they happened (a release must never
+     * overtake its press, or the button would stay stuck down).
+     */
+    private val orderedExecutor = Executors.newSingleThreadExecutor()
+
+    fun sendOrdered(event: InputEvent, delayMillis: Long = 0) {
+        orderedExecutor.execute {
+            try {
+                if (delayMillis > 0) Thread.sleep(delayMillis)
+                connection?.send(event)
+            } catch (e: Exception) {
+                Log.e(TAG, "Send failed: ${e.message}")
+            }
         }
     }
 

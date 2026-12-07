@@ -73,7 +73,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="4dp"
                 android:layout_weight="1"
-                android:onClick="@{viewmodel::onMouseButtonClick}"
                 android:text="Left" />
 
             <com.google.android.material.button.MaterialButton

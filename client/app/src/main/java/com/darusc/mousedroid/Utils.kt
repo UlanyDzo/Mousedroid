@@ -16,12 +16,20 @@ fun getDeviceDetails(context: Context, connectionMode: Mode): String {
     val manufacturer = Build.MANUFACTURER
     val model = Build.MODEL
 
-    val deviceName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
-        (context.getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter.name
-    } else {
-        Settings.Secure.getString(context.contentResolver, "bluetooth_name")
-    }
+    val deviceName = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
+            (context.getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter.name
+        } else {
+            Settings.Secure.getString(context.contentResolver, "bluetooth_name")
+        }
+    } catch (e: Exception) {
+        // Bluetooth permission not granted or no adapter: fall back to the model name
+        null
+    } ?: model
 
-    val deviceDetails = "$manufacturer/$deviceName/$model/${connectionMode.ordinal}"
+    // The server splits these fields on '/', so a '/' inside a name would break it
+    fun clean(s: String?) = (s ?: "Unknown").replace('/', '-')
+
+    val deviceDetails = "${clean(manufacturer)}/${clean(deviceName)}/${clean(model)}/${connectionMode.ordinal}"
     return deviceDetails
 }

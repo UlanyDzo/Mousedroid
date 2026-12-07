@@ -13,13 +13,23 @@ import android.provider.Settings
 import androidx.appcompat.app.AlertDialog
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import com.darusc.mousedroid.networking.ReconnectStore
 import com.darusc.mousedroid.networking.bluetooth.BluetoothAdapterWrapper
+import com.darusc.mousedroid.viewmodels.ConnectionViewModel
 
 class MainActivity : AppCompatActivity() {
 
     private val TAG = "Mousedroid"
 
+    // Same instance the fragments get with activityViewModels()
+    private val connectionViewModel: ConnectionViewModel by lazy {
+        ViewModelProvider(this)[ConnectionViewModel::class.java]
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        ReconnectStore.initialize(applicationContext)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
@@ -56,6 +66,22 @@ class MainActivity : AppCompatActivity() {
                 BluetoothAdapterWrapper.initialize(applicationContext)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Reconnect to the last WIFI computer if the connection was lost while the app was minimized.
+        // Posted so it runs once the window is attached (the "Connecting..." popup needs it).
+        window.decorView.post {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                connectionViewModel.onAppForeground()
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        connectionViewModel.onAppBackground()
     }
 
     override fun onDestroy() {

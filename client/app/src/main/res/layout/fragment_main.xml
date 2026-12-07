@@ -105,6 +105,31 @@
             app:layout_constraintVertical_bias="0.046"
             app:layout_constraintWidth_percent="0.72" />
 
+        <!-- One tap reconnect to the last WIFI computer (shown only when there is one) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnReconnectLast"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:backgroundTint="#000000"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:padding="16dp"
+            android:text="Connect to last computer"
+            android:textAllCaps="false"
+            android:textColor="#c9c9c9"
+            android:textSize="16sp"
+            android:visibility="gone"
+            app:cornerRadius="10dp"
+            app:icon="@drawable/wifi"
+            app:iconGravity="textStart"
+            app:iconSize="22sp"
+            app:iconTint="#ffffff"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/btnConnectSV"
+            app:layout_constraintWidth_percent="0.72" />
+
     </androidx.constraintlayout.widget.ConstraintLayout>
 
 </layout>

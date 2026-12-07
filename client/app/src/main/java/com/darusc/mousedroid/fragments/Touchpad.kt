@@ -7,6 +7,7 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.databinding.DataBindingUtil
 import androidx.fragment.app.Fragment
 import com.darusc.mousedroid.mkinput.GestureHandler
+import com.darusc.mousedroid.mkinput.InputEvent
 import com.darusc.mousedroid.R
 import com.darusc.mousedroid.databinding.FragmentTouchpadBinding
 import androidx.core.view.isGone
@@ -20,6 +21,7 @@ class Touchpad : Fragment() {
     private lateinit var binding: FragmentTouchpadBinding
 
     private val viewModel: TouchpadViewModel by activityViewModels()
+    private lateinit var gestureHandler: GestureHandler
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -39,10 +41,31 @@ class Touchpad : Fragment() {
         super.onViewCreated(view, savedInstanceState)
 
         // Setup touchpad gesture listener and button listeners
-        val gestureHandler = GestureHandler(requireContext()) { event ->
+        gestureHandler = GestureHandler(requireContext()) { event ->
             viewModel.sendMouseEvent(event)
         }
         binding.touchpadSensor.setOnTouchListener(gestureHandler)
+
+        // "Left" works like a real mouse button: it stays pressed while the finger is on it,
+        // so another finger can move the cursor on the touchpad (drag, select text, move windows).
+        // A short tap is still a normal click (press + release).
+        binding.btnLeftClick.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    gestureHandler.heldButton = InputEvent.MouseButton.LEFT
+                    viewModel.setLeftButtonHeld(true)
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    gestureHandler.heldButton = InputEvent.MouseButton.NONE
+                    viewModel.setLeftButtonHeld(false)
+                }
+            }
+            true
+        }
 
         // Multimedia dropdown
         binding.btnToggleMedia.setOnClickListener {
@@ -66,6 +89,16 @@ class Touchpad : Fragment() {
                 requireActivity().requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 updateLayoutForOrientation(true)
             }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // Never leave the button pressed on the computer when the app goes to the background
+        if (binding.btnLeftClick.isPressed) {
+            binding.btnLeftClick.isPressed = false
+            gestureHandler.heldButton = InputEvent.MouseButton.NONE
+            viewModel.setLeftButtonHeld(false)
         }
     }
 

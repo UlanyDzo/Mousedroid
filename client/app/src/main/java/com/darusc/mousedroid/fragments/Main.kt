@@ -29,6 +29,7 @@ import androidx.navigation.fragment.findNavController
 import com.darusc.mousedroid.R
 import com.darusc.mousedroid.databinding.FragmentMainBinding
 import com.darusc.mousedroid.networking.Connection
+import com.darusc.mousedroid.networking.ReconnectStore
 import com.darusc.mousedroid.viewmodels.ConnectionViewModel
 import kotlinx.coroutines.launch
 
@@ -71,6 +72,10 @@ class Main : Fragment() {
 
         binding.btnConnectSV.setOnClickListener {
             viewModel.startServerMode(requireContext())
+        }
+
+        binding.btnReconnectLast.setOnClickListener {
+            viewModel.connectToLastWifi(requireContext())
         }
 
         binding.btnConnectBT.setOnClickListener {
@@ -117,6 +122,10 @@ class Main : Fragment() {
 
                             is ConnectionViewModel.Event.NavigateToMain -> {}
 
+                            is ConnectionViewModel.Event.AutoReconnectFailed -> {
+                                Toast.makeText(context, "Couldn't reconnect to ${it.hostName}", Toast.LENGTH_SHORT).show()
+                            }
+
                             is ConnectionViewModel.Event.ConnectionDisconnected -> {
                                 val pview = showPopupDialog(R.layout.connection_disconnected_fragment)
                                 pview?.apply {
@@ -155,8 +164,23 @@ class Main : Fragment() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Show the one tap reconnect button for the last WIFI computer
+        val lastName = ReconnectStore.lastWifiName
+        if (ReconnectStore.lastWifiAddress != null && lastName != null) {
+            binding.btnReconnectLast.text = "Connect to $lastName"
+            binding.btnReconnectLast.visibility = View.VISIBLE
+        } else {
+            binding.btnReconnectLast.visibility = View.GONE
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
-        viewModel.disconnect()
+        // Keep the connection through configuration changes (dark mode, screen size...)
+        if (activity?.isChangingConfigurations != true) {
+            viewModel.disconnect(userInitiated = false)
+        }
     }
 }
