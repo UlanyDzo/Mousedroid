@@ -111,16 +111,42 @@ def center(b):
     return (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
 
 
-def touch_device():
+def touch_devices():
+    """All multi-touch input devices (the emulator has one per possible display)."""
     out = sh("getevent -lp")
+    devs = []
     for block in out.split("add device")[1:]:
         if "ABS_MT_POSITION_X" not in block:
             continue
         dev = re.search(r"(/dev/input/event\d+)", block).group(1)
+        name = (re.search(r'name:\s*"([^"]*)"', block) or [None, "?"])[1]
         mx = int(re.search(r"ABS_MT_POSITION_X[^\n]*?max (\d+)", block).group(1))
         my = int(re.search(r"ABS_MT_POSITION_Y[^\n]*?max (\d+)", block).group(1))
-        return dev, mx, my, "ABS_MT_PRESSURE" in block, "ABS_MT_SLOT" in block
-    raise RuntimeError("no multitouch device:\n" + out)
+        devs.append((dev, mx, my, "ABS_MT_PRESSURE" in block, "ABS_MT_SLOT" in block, name))
+    return devs
+
+
+def tap(td, size, xy):
+    dev, mx, my, has_pressure = td[0], td[1], td[2], td[3]
+    w, h = size
+    x, y = int(xy[0] * mx / max(w - 1, 1)), int(xy[1] * my / max(h - 1, 1))
+    p = f"sendevent {dev} 3 58 60; " if has_pressure else ""
+    sh(f"sendevent {dev} 3 47 0; sendevent {dev} 3 57 200; sendevent {dev} 3 53 {x}; "
+       f"sendevent {dev} 3 54 {y}; {p}sendevent {dev} 1 330 1; sendevent {dev} 0 0 0; sleep 0.05; "
+       f"sendevent {dev} 3 47 0; sendevent {dev} 3 57 -1; sendevent {dev} 1 330 0; sendevent {dev} 0 0 0")
+
+
+def find_touch_device(size, probe_xy):
+    """Tap the Middle button through each device; the one that reaches the app is the screen."""
+    devs = touch_devices()
+    print("[touch] candidates:", [(d[0], d[5]) for d in devs], flush=True)
+    for td in devs:
+        t0 = time.time()
+        tap(td, size, probe_xy)
+        time.sleep(1.0)
+        if any(p and p[0] == 0x02 for p in packets_since(t0)):  # Middle -> RCLICK on the server
+            return td
+    raise RuntimeError("no input device reaches the app: " + str([(d[0], d[5]) for d in devs]))
 
 
 def screen_size():
@@ -132,7 +158,7 @@ def screen_size():
 
 def hold_left_and_drag(td, size, hold_xy, pad_xy, steps=15, dx=25):
     """Finger 0 holds Left, finger 1 moves on the touchpad (multi-touch protocol B)."""
-    dev, mx, my, has_pressure, _ = td
+    dev, mx, my, has_pressure = td[0], td[1], td[2], td[3]
     w, h = size
 
     def sx(x):
@@ -261,8 +287,8 @@ def main():
         results["ui"] = (False, f"touchpad screen not found: {sorted(nodes)}")
         return report(label, results, informational)
 
-    td = touch_device()
     size = screen_size()
+    td = find_touch_device(size, center(nodes["btnMiddleClick"]))
     print(f"[touch] device={td} screen={size}", flush=True)
     lcx, lcy = center(left)
     pad_start = (pad[0] + (pad[2] - pad[0]) // 4, (pad[1] + pad[3]) // 2)
