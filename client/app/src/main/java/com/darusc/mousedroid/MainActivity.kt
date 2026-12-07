@@ -68,13 +68,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // TEMP diagnostics for the emulator test (tag MDTEST)
-    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        val pts = (0 until ev.pointerCount).joinToString(" ") { "id${ev.getPointerId(it)}@${ev.getX(it).toInt()},${ev.getY(it).toInt()}" }
-        android.util.Log.d("MDTEST", "win ${android.view.MotionEvent.actionToString(ev.action)} $pts")
-        return super.dispatchTouchEvent(ev)
-    }
-
     override fun onStart() {
         super.onStart()
         // Reconnect to the last WIFI computer if the connection was lost while the app was minimized.

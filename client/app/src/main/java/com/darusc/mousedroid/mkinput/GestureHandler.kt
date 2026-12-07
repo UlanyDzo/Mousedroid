@@ -136,7 +136,6 @@ class GestureHandler(
                 distanceX: Float,
                 distanceY: Float
             ): Boolean {
-                android.util.Log.d("MDTEST", "scroll e1n=${e1?.pointerCount} e2n=${e2.pointerCount} dx=$distanceX dy=$distanceY")
                 if ((e1?.pointerCount == 2 || e2.pointerCount == 2) || System.currentTimeMillis() - state.lastScrolled < EV_DELAY_MILLIS) {
                     if (abs(distanceX) < SCROLL_TRESHOLD && abs(distanceY) < SCROLL_TRESHOLD) {
                         return super.onScroll(e1, e2, distanceX, distanceY)
@@ -182,7 +181,13 @@ class GestureHandler(
 
                 return super.onScroll(e1, e2, distanceX, distanceY)
             }
-        })
+        }).apply {
+            // Long press isn't used by the touchpad, and it broke "hold Left + move":
+            // when a second finger lands on the touchpad, Android gives its touch the start time
+            // of the FIRST finger (the one holding Left). After ~0.5 s of holding Left the detector
+            // therefore saw an instant "long press" and ignored all movement on the touchpad.
+            setIsLongpressEnabled(false)
+        }
 
 
     private val handler = android.os.Handler(Looper.getMainLooper())
@@ -190,7 +195,6 @@ class GestureHandler(
     private var doubleTapRunnable: Runnable? = null
 
     override fun onTouch(p0: View?, p1: MotionEvent?): Boolean {
-        p1?.let { android.util.Log.d("MDTEST", "pad ${MotionEvent.actionToString(it.action)} n=${it.pointerCount} held=$heldButton") }
 
         if (p1?.actionMasked == MotionEvent.ACTION_DOWN) {
             // Don't let the side menu (DrawerLayout) take over touches that start on the touchpad:

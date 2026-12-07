@@ -10,24 +10,12 @@ permissions:
 
 jobs:
   # Runs the app on an Android emulator against a fake PC server.
-  # "new" must pass before an APK is published; "baseline" (previous version)
-  # is only for comparison.
+  # The APK is published only if this passes.
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [ new, baseline ]
-    continue-on-error: ${{ matrix.variant == 'baseline' }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Use previous app version
-        if: matrix.variant == 'baseline'
-        run: git checkout 25746b4 -- client
 
       - uses: actions/setup-java@v5
         with:
@@ -66,7 +54,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: python3 .github/e2e/e2e_test.py client/app/build/outputs/apk/debug/app-debug.apk ${{ matrix.variant }} ${{ matrix.variant == 'baseline' && '--informational' || '' }}
+          script: python3 .github/e2e/e2e_test.py client/app/build/outputs/apk/debug/app-debug.apk app
 
   build:
     needs: e2e

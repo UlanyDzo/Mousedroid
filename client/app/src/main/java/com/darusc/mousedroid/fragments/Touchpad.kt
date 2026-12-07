@@ -50,7 +50,6 @@ class Touchpad : Fragment() {
         // so another finger can move the cursor on the touchpad (drag, select text, move windows).
         // A short tap is still a normal click (press + release).
         binding.btnLeftClick.setOnTouchListener { v, event ->
-            android.util.Log.d("MDTEST", "left ${MotionEvent.actionToString(event.action)} n=${event.pointerCount}")
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     // The side menu (DrawerLayout) treats a finger resting near the left edge
