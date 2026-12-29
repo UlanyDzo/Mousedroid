@@ -65,7 +65,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene -no-snapshot
           # Hang a picture with an IP address right in front of the emulated camera
           pre-emulator-launch-script: |
-            cp .github/e2e/ip-poster.png $ANDROID_HOME/emulator/resources/ip-poster.png
+            cp .github/e2e/fonts-${{ matrix.api }}.png $ANDROID_HOME/emulator/resources/ip-poster.png
             printf '\nposter ip\nsize 2 2\nposition 0 0 -1.9\nrotation 0 0 0\ndefault ip-poster.png\n' >> $ANDROID_HOME/emulator/resources/Toren1BD.posters
             cat $ANDROID_HOME/emulator/resources/Toren1BD.posters
           script: python3 .github/e2e/e2e_test.py client/app/build/outputs/apk/debug/app-debug.apk api${{ matrix.api }}

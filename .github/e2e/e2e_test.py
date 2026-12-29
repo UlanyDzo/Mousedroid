@@ -36,7 +36,7 @@ import xml.etree.ElementTree as ET
 
 PKG = "com.darusc.mousedroid.plus"
 PORT = 6969
-SCAN_TIMEOUT = 150
+SCAN_TIMEOUT = 70
 DOWN, UP, MOVE, KEYPRESS = 0x03, 0x04, 0x05, 0x07
 NAMES = {0x01: "LCLICK", 0x02: "RCLICK", DOWN: "DOWN", UP: "UP", MOVE: "MOVE",
          0x06: "SCROLL", KEYPRESS: "KEY", 0x08: "HSCROLL", 0x09: "ZOOM", 0x0A: "MEDIA"}

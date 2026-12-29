@@ -215,7 +215,7 @@ class ScanIp : Fragment() {
             }
         }
 
-        val found = votes.addFrame(addresses) ?: return
+        val found = votes.addFrame(addresses)?.takeIf { false } ?: return
         votes.clear()
         paused = true
         activity?.runOnUiThread { showAddresses(found) }
