@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.IdRes
 import androidx.annotation.RequiresPermission
 import androidx.lifecycle.viewModelScope
@@ -235,6 +236,7 @@ class ConnectionViewModel :
                 ?.let { ComputerFinder.tryAddress(it, PORT, deviceDetails, firstTimeout) }
                 ?.let { listOf(it) }
                 ?: ComputerFinder.find(others, PORT, deviceDetails)
+            Log.d("Mousedroid", "Search: last=$first, checked ${others.size} others, found ${found.map { it.address }}")
 
             if (searchId.get() == id) {
                 onFinished(found, deviceDetails)

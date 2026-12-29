@@ -15,12 +15,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - api: 33
-            only: ''
-          # Newer Android: only the camera scan
-          - api: 36
-            only: scan
+        api: [ 33, 36 ]
+        only: [ stress ]
+        copy: [ 1, 2, 3 ]
     env:
       E2E_ONLY: ${{ matrix.only }}
     runs-on: ubuntu-latest

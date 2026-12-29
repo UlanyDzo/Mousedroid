@@ -490,13 +490,40 @@ def find_tests(results):
     sh("iptables -F e2e")
 
 
+def diagnose(name):
+    log = [l for l in adb("logcat", "-d").splitlines()
+           if re.search(r"Mousedroid|" + PKG + r"|ANR in|FATAL|monkey", l)]
+    print(f"[{name}] log:\n" + "\n".join(log[-60:])[-9000:], flush=True)
+    screenshot(name + "_failed")
+
+
+def stress():
+    """Open the app again and again, it must connect to the last computer every time."""
+    times, failed = [], 0
+    for i in range(25):
+        adb("logcat", "-c")
+        n = fresh_start("10.0.2.2")
+        t0 = time.time()
+        if wait_for(lambda: len(connections) > n, 12, 0.1):
+            times.append(round(connections[-1][0] - t0, 1))
+        else:
+            failed += 1
+            diagnose(f"stress{i}")
+        time.sleep(1)
+    return failed == 0, f"{len(times)}/25 connected, seconds after opening: {times}"
+
+
 def launch():
     sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1")
 
 
 def crashes():
-    log = adb("logcat", "-d", "-b", "crash")
-    return "\n".join(l for l in log.splitlines() if PKG in l or "FATAL" in l or "Exception" in l)[:600]
+    """Crashes of this app only: the emulator's own apps (e.g. the launcher) crash sometimes too."""
+    lines = [l.split(None, 5) for l in adb("logcat", "-d", "-b", "crash").splitlines()]
+    lines = [l for l in lines if len(l) == 6 and l[2].isdigit()]  # date time pid tid level message
+    ours = {l[2] for l in lines if PKG in l[5]}
+    return "\n".join(l[5] for l in lines if l[2] in ours and
+                     (PKG in l[5] or "FATAL" in l[5] or "Exception" in l[5]))[:600]
 
 
 # ---------------------------------------------------------------- main
@@ -532,10 +559,14 @@ def main():
 
     if not wait_for(lambda: len(connections) >= 1, 45):
         print(sh("dumpsys connectivity | grep -i -m5 'NetworkAgentInfo'"))
+        diagnose("connect")
         results["connect"] = (False, "app did not connect to the server")
         return report(label, results, informational)
     results["connect"] = (True, connections[0][2])
     time.sleep(3)
+    if os.environ.get("E2E_ONLY") == "stress":
+        results["stress"] = stress()
+        return report(label, results, informational)
 
     nodes = ui_nodes()
     print("[ui]", json.dumps(nodes), flush=True)
