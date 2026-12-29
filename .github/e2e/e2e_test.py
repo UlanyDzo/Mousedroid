@@ -339,6 +339,8 @@ def scan_ip(apk):
         screenshot("camera")
         if not wait_for(lambda: ui_texts("btnScannedAddress"), 45, 1):
             screenshot("not_found")
+            pid = sh(f"pidof {PKG}").strip()
+            print("[scan] app log:\n" + "\n".join(adb("logcat", "-d", f"--pid={pid}").splitlines()[-150:]), flush=True)
             return False, "the address was not found in the camera image"
         screenshot("found")
         found = ui_texts("btnScannedAddress")
