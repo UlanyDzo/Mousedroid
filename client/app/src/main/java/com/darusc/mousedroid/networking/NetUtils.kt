@@ -4,8 +4,10 @@ import android.Manifest
 import android.content.Context
 import android.content.IntentFilter
 import android.net.ConnectivityManager
+import android.net.LinkAddress
 import android.net.NetworkCapabilities
 import androidx.annotation.RequiresPermission
+import java.net.Inet4Address
 
 fun hasUsbConnection(context: Context): Boolean {
     val intent = context.registerReceiver(
@@ -21,4 +23,14 @@ fun hasWifiConnection(context: Context): Boolean {
     val network = connectivityManager.activeNetwork ?: return false
     val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
     return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+}
+
+/**
+ * The phone's own IPv4 address in the current network
+ */
+@RequiresPermission(Manifest.permission.ACCESS_NETWORK_STATE)
+fun getWifiAddress(context: Context): LinkAddress? {
+    val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val network = connectivityManager.activeNetwork ?: return null
+    return connectivityManager.getLinkProperties(network)?.linkAddresses?.firstOrNull { it.address is Inet4Address }
 }

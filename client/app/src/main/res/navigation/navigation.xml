@@ -29,7 +29,16 @@
             android:id="@+id/action_devicelist_to_touchpad"
             app:destination="@id/inputFragment"/>
 
+        <action
+            android:id="@+id/action_devicelist_to_scan"
+            app:destination="@id/scanIpFragment"/>
+
     </fragment>
+
+    <fragment
+        android:id="@+id/scanIpFragment"
+        android:name="com.darusc.mousedroid.fragments.ScanIp"
+        tools:layout="@layout/fragment_scan_ip" />
 
     <fragment
         android:id="@+id/inputFragment"

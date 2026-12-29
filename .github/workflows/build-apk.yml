@@ -12,6 +12,17 @@ jobs:
   # Runs the app on an Android emulator against a fake PC server.
   # The APK is published only if this passes.
   e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 33
+            only: ''
+          # Newer Android: only the camera scan
+          - api: 36
+            only: scan
+    env:
+      E2E_ONLY: ${{ matrix.only }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -30,7 +41,7 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           chmod +x gradlew
           set -o pipefail
-          ./gradlew --no-daemon assembleDebug 2>&1 | tee build.log
+          ./gradlew --no-daemon testDebugUnitTest assembleDebug 2>&1 | tee build.log
 
       - name: Report compile errors
         if: failure()
@@ -46,15 +57,23 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Install Pillow (screenshots in the log)
+        run: pip install --break-system-packages pillow || true
+
       - name: Test on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 33
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: python3 .github/e2e/e2e_test.py client/app/build/outputs/apk/debug/app-debug.apk app
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene -no-snapshot
+          # Hang a picture with an IP address right in front of the emulated camera
+          pre-emulator-launch-script: |
+            cp .github/e2e/ip-poster.png $ANDROID_HOME/emulator/resources/ip-poster.png
+            printf '\nposter ip\nsize 2 2\nposition 0 0 -1.9\nrotation 0 0 0\ndefault ip-poster.png\n' >> $ANDROID_HOME/emulator/resources/Toren1BD.posters
+            cat $ANDROID_HOME/emulator/resources/Toren1BD.posters
+          script: python3 .github/e2e/e2e_test.py client/app/build/outputs/apk/debug/app-debug.apk api${{ matrix.api }}
 
   build:
     needs: e2e
@@ -86,7 +105,16 @@ jobs:
             echo "::error::${line}"
           done
 
+      # Any branch other than plus: only an artifact, nothing is released
+      - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/plus'
+        with:
+          name: Mousedroid-plus-test
+          path: client/app/build/outputs/apk/release/app-release.apk
+          retention-days: 3
+
       - name: Publish release
+        if: github.ref == 'refs/heads/plus'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -94,4 +122,4 @@ jobs:
           gh release create "plus-${{ github.run_number }}" Mousedroid-plus.apk \
             --target "${{ github.sha }}" \
             --title "Mousedroid+ (build ${{ github.run_number }})" \
-            --notes "Android APK. Works with the original Mousedroid PC server. Tested on an Android emulator."
+            --notes "Android APK. Works with the original Mousedroid PC server. New: scan the computer's IP address with the camera. Tested on an Android emulator."

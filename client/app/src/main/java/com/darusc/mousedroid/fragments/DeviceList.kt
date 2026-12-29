@@ -1,6 +1,7 @@
 package com.darusc.mousedroid.fragments
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass.Device
 import android.content.Context
@@ -21,6 +22,8 @@ import androidx.core.widget.addTextChangedListener
 import androidx.databinding.DataBindingUtil
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.fragment.app.setFragmentResultListener
+import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -49,7 +52,8 @@ class DeviceList : Fragment() {
         get() = arguments?.getSerializable("CONNECTION_MODE") as Connection.Mode
 
     private val connectionViewModel: ConnectionViewModel by activityViewModels()
-    private val deviceListViewModel: DeviceListViewModel by activityViewModels {
+    // Not shared with the activity: the WIFI and Bluetooth lists need their own instances
+    private val deviceListViewModel: DeviceListViewModel by viewModels {
         if(connectionMode == Connection.Mode.BLUETOOTH) {
             val devices = BluetoothAdapterWrapper.getInstance()?.pairedDevices ?: emptySet()
             DeviceListViewModel.Factory(devices)
@@ -105,6 +109,15 @@ class DeviceList : Fragment() {
         if(connectionMode == Connection.Mode.WIFI) {
             binding.btnAddDevice.setOnClickListener { showAddDeviceDialog() }
             binding.btnAddDevice.visibility = View.VISIBLE
+
+            binding.btnScanIp.setOnClickListener {
+                findNavController().navigate(R.id.action_devicelist_to_scan)
+            }
+            binding.btnScanIp.visibility = View.VISIBLE
+
+            setFragmentResultListener(ScanIp.RESULT_KEY) { _, result ->
+                result.getString(ScanIp.RESULT_ADDRESS)?.let { connectToScanned(it) }
+            }
         }
 
         viewLifecycleOwner.lifecycleScope.launch {
@@ -147,6 +160,12 @@ class DeviceList : Fragment() {
                 }
             }
         }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun connectToScanned(address: String) {
+        deviceListViewModel.addScanned(address)
+        deviceListViewModel.onDeviceClick(requireContext(), DeviceListViewModel.SCANNED_NAME, address)
     }
 
     private fun showDeleteDialog(name: String){
