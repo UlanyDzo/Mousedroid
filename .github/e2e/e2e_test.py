@@ -495,8 +495,12 @@ def launch():
 
 
 def crashes():
-    log = adb("logcat", "-d", "-b", "crash")
-    return "\n".join(l for l in log.splitlines() if PKG in l or "FATAL" in l or "Exception" in l)[:600]
+    """Crashes of this app only: the emulator's own apps (e.g. the launcher) crash sometimes too."""
+    lines = [l.split(None, 5) for l in adb("logcat", "-d", "-b", "crash").splitlines()]
+    lines = [l for l in lines if len(l) == 6 and l[2].isdigit()]  # date time pid tid level message
+    ours = {l[2] for l in lines if PKG in l[5]}
+    return "\n".join(l[5] for l in lines if l[2] in ours and
+                     (PKG in l[5] or "FATAL" in l[5] or "Exception" in l[5]))[:600]
 
 
 # ---------------------------------------------------------------- main
