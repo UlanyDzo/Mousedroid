@@ -93,20 +93,25 @@ class ConnectionManager private constructor() : Connection.Listener, BatteryMoni
     /**
      * Connect in WIFI mode.
      * Tcp socket is used only for connections, commands are sent using Udp
+     * @param found The computer found by [ComputerFinder]: its open connection is used,
+     * the device details were already sent
      */
-    fun connectWIFI(ipAddress: String, port: Int, deviceDetails: String) {
+    fun connectWIFI(ipAddress: String, port: Int, deviceDetails: String, found: FoundComputer? = null) {
         connectionStateCallback?.onConnectionInitiated(Connection.Mode.WIFI)
         CoroutineScope(Dispatchers.IO).launch {
             var tcp: TCPConnection? = null
             var udp: UDPConnection? = null
             try {
-                tcp = TCPConnection(ipAddress, port, false, this@ConnectionManager)
+                tcp = TCPConnection(ipAddress, port, false, this@ConnectionManager, found?.socket)
                 udp = UDPConnection(ipAddress, port)
-                tcp.sendBytes(deviceDetails.toByteArray())
+                if (found == null) {
+                    tcp.sendBytes(deviceDetails.toByteArray())
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Connection manager: ${e.message}")
                 try { udp?.close() } catch (_: Exception) {}
                 try { tcp?.close() } catch (_: Exception) {}
+                found?.close()
                 connectionStateCallback?.onConnectionFailed(Connection.Mode.WIFI)
                 return@launch
             }

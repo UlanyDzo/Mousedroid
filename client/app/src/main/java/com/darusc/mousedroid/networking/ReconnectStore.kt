@@ -53,7 +53,7 @@ object ReconnectStore {
     /**
      * Look up the name the user gave this address in the WIFI device list
      */
-    private fun findSavedName(address: String): String? {
+    fun findSavedName(address: String): String? {
         val devices = appContext?.getSharedPreferences("devices", Context.MODE_PRIVATE) ?: return null
         for ((name, value) in devices.all) {
             if (value == address) return name

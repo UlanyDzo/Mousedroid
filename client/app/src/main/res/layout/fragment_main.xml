@@ -105,6 +105,27 @@
             app:layout_constraintVertical_bias="0.046"
             app:layout_constraintWidth_percent="0.72" />
 
+        <!-- Finds the computer in the WIFI network, no IP address needed -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFindComputer"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:backgroundTint="@color/primary"
+            android:padding="20dp"
+            android:text="@string/findComputer"
+            android:textColor="@color/white"
+            android:textSize="18sp"
+            app:cornerRadius="10dp"
+            app:icon="@drawable/wifi"
+            app:iconGravity="textStart"
+            app:iconSize="26sp"
+            app:iconTint="@color/white"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/btnConnectSV"
+            app:layout_constraintWidth_percent="0.72" />
+
         <!-- One tap reconnect to the last WIFI computer (shown only when there is one) -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnReconnectLast"
@@ -127,7 +148,7 @@
             app:iconTint="#ffffff"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@+id/btnConnectSV"
+            app:layout_constraintTop_toBottomOf="@+id/btnFindComputer"
             app:layout_constraintWidth_percent="0.72" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>

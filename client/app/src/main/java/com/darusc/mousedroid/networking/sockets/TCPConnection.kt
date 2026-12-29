@@ -15,12 +15,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  * @param ipAddress Remote endpoint's IPv4 address
  * @param port Remote endpoint's port
  * @param listener The registered listener for callbacks
+ * @param openSocket A socket already connected to the endpoint, if there is one
  */
 class TCPConnection(
     ipAddress: String,
     port: Int,
     private val isOverAdb: Boolean,
-    private val listener: Listener
+    private val listener: Listener,
+    openSocket: Socket? = null
 ) : Connection() {
 
     private val TAG = "Mousedroid"
@@ -38,8 +40,10 @@ class TCPConnection(
         try {
             // Short timeout: on a home network a server answers in milliseconds,
             // and a computer that is off shouldn't keep the app waiting for half a minute
-            socket = Socket()
-            socket.connect(InetSocketAddress(ipAddress, port), CONNECT_TIMEOUT_MS)
+            socket = openSocket ?: Socket()
+            if (openSocket == null) {
+                socket.connect(InetSocketAddress(ipAddress, port), CONNECT_TIMEOUT_MS)
+            }
 
             outputStream = socket.getOutputStream()
             inputStream = socket.getInputStream()

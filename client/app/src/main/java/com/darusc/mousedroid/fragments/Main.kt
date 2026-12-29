@@ -31,6 +31,7 @@ import com.darusc.mousedroid.databinding.FragmentMainBinding
 import com.darusc.mousedroid.networking.Connection
 import com.darusc.mousedroid.networking.ReconnectStore
 import com.darusc.mousedroid.viewmodels.ConnectionViewModel
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 
 class Main : Fragment() {
@@ -72,6 +73,10 @@ class Main : Fragment() {
 
         binding.btnConnectSV.setOnClickListener {
             viewModel.startServerMode(requireContext())
+        }
+
+        binding.btnFindComputer.setOnClickListener {
+            viewModel.findComputer(requireContext())
         }
 
         binding.btnReconnectLast.setOnClickListener {
@@ -152,6 +157,16 @@ class Main : Fragment() {
                                 }
                             }
 
+                            is ConnectionViewModel.Event.ComputerNotFound -> {
+                                showPopupDialog(R.layout.connection_failed_fragment)?.apply {
+                                    findViewById<TextView>(R.id.title).text = getString(R.string.findNothingTitle)
+                                    findViewById<TextView>(R.id.subtitle).text = getString(R.string.findNothing)
+                                    findViewById<TextView>(R.id.description).text = getString(R.string.findNothingHelp)
+                                }
+                            }
+
+                            is ConnectionViewModel.Event.ChooseComputer -> showComputerChoice(it.addresses)
+
                             is ConnectionViewModel.Event.EnableBluetooth -> {
                                 val intent = Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)
                                 enableBluetoothLauncher.launch(intent)
@@ -162,6 +177,17 @@ class Main : Fragment() {
                 }
             }
         }
+    }
+
+    private fun showComputerChoice(addresses: List<String>) {
+        val names = addresses.map { address ->
+            ReconnectStore.findSavedName(address)?.let { "$it ($address)" } ?: address
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.findChoose)
+            .setItems(names.toTypedArray()) { _, i -> viewModel.connectTo(requireContext(), addresses[i]) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     override fun onResume() {
