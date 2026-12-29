@@ -25,6 +25,7 @@ Results are printed as GitHub annotations.
 import base64
 import io
 import json
+import os
 import re
 import socket
 import subprocess
@@ -35,6 +36,7 @@ import xml.etree.ElementTree as ET
 
 PKG = "com.darusc.mousedroid.plus"
 PORT = 6969
+SCAN_TIMEOUT = 150
 DOWN, UP, MOVE, KEYPRESS = 0x03, 0x04, 0x05, 0x07
 NAMES = {0x01: "LCLICK", 0x02: "RCLICK", DOWN: "DOWN", UP: "UP", MOVE: "MOVE",
          0x06: "SCROLL", KEYPRESS: "KEY", 0x08: "HSCROLL", 0x09: "ZOOM", 0x0A: "MEDIA"}
@@ -337,11 +339,17 @@ def scan_ip(apk):
         tap_id("permission_allow_foreground_only_button")
         time.sleep(3)
         screenshot("camera")
-        if not wait_for(lambda: ui_texts("btnScannedAddress"), 45, 1):
+        t0 = time.time()
+        # The text recognition needs a while to start on a slow emulator
+        if not wait_for(lambda: ui_texts("btnScannedAddress"), SCAN_TIMEOUT, 1):
             screenshot("not_found")
             pid = sh(f"pidof {PKG}").strip()
-            print("[scan] app log:\n" + "\n".join(adb("logcat", "-d", f"--pid={pid}").splitlines()[-150:]), flush=True)
+            print("[scan] app log:\n" + "\n".join(adb("logcat", "-d", f"--pid={pid}").splitlines()[-60:]), flush=True)
+            print("[scan] system log:\n" + "\n".join(l for l in adb("logcat", "-d").splitlines()
+                  if re.search(r"neural|nnapi|servicemanager|tflite|DEBUG|lowmem|Manager :|native ", l))[-6000:], flush=True)
+            print("[scan] threads:\n" + sh(f"top -H -b -n 1 -p {pid} | head -20; uptime"), flush=True)
             return False, "the address was not found in the camera image"
+        print(f"[scan] address found after {time.time() - t0:.0f} s", flush=True)
         screenshot("found")
         found = ui_texts("btnScannedAddress")
         if [t for t, _ in found] != ["10.0.2.2"]:
@@ -387,6 +395,12 @@ def main():
     sh("settings put system screen_off_timeout 1800000")
     adb("logcat", "-c", "-b", "all")
     time.sleep(5)
+
+    if os.environ.get("E2E_ONLY") == "scan":
+        results["scan"] = scan_ip(apk)
+        c = crashes()
+        results["no_crash"] = (not c, c.replace("\n", " | "))
+        return report(label, results, informational)
 
     adb("uninstall", PKG)
     print(adb("install", "-g", apk), flush=True)

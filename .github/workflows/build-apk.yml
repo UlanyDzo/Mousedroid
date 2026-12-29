@@ -12,6 +12,12 @@ jobs:
   # Runs the app on an Android emulator against a fake PC server.
   # The APK is published only if this passes.
   e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [ 33, 35, 36 ]
+    env:
+      E2E_ONLY: scan
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -52,7 +58,7 @@ jobs:
       - name: Test on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 33
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           disable-animations: true
@@ -62,7 +68,7 @@ jobs:
             cp .github/e2e/ip-poster.png $ANDROID_HOME/emulator/resources/ip-poster.png
             printf '\nposter ip\nsize 2 2\nposition 0 0 -1.9\nrotation 0 0 0\ndefault ip-poster.png\n' >> $ANDROID_HOME/emulator/resources/Toren1BD.posters
             cat $ANDROID_HOME/emulator/resources/Toren1BD.posters
-          script: python3 .github/e2e/e2e_test.py client/app/build/outputs/apk/debug/app-debug.apk app
+          script: python3 .github/e2e/e2e_test.py client/app/build/outputs/apk/debug/app-debug.apk api${{ matrix.api }}
 
   build:
     needs: e2e
