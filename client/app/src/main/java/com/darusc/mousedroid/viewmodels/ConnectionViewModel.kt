@@ -8,13 +8,20 @@ import androidx.annotation.IdRes
 import androidx.annotation.RequiresPermission
 import androidx.lifecycle.viewModelScope
 import com.darusc.mousedroid.getDeviceDetails
+import com.darusc.mousedroid.networking.ComputerFinder
 import com.darusc.mousedroid.networking.Connection
 import com.darusc.mousedroid.networking.ConnectionManager
+import com.darusc.mousedroid.networking.FoundComputer
+import com.darusc.mousedroid.networking.Ipv4
 import com.darusc.mousedroid.networking.ReconnectStore
 import com.darusc.mousedroid.networking.bluetooth.BluetoothAdapterWrapper
+import com.darusc.mousedroid.networking.getWifiAddress
 import com.darusc.mousedroid.networking.hasUsbConnection
 import com.darusc.mousedroid.networking.hasWifiConnection
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 class ConnectionViewModel :
     BaseViewModel<ConnectionViewModel.State, ConnectionViewModel.Event>(State.Idle),
@@ -39,6 +46,12 @@ class ConnectionViewModel :
 
         /** An automatic reconnect to the last WIFI computer did not succeed */
         data class AutoReconnectFailed(val hostName: String) : Event()
+
+        /** No computer with the server on in this network */
+        object ComputerNotFound : Event()
+
+        /** More than one computer was found */
+        data class ChooseComputer(val addresses: List<String>) : Event()
     }
 
     private val connectionManager = ConnectionManager.getInstance(this)
@@ -52,6 +65,9 @@ class ConnectionViewModel :
 
     /** Set while the user is choosing another computer (scanning its IP address) */
     var autoReconnectPaused = false
+
+    // Changes when the search that is running isn't wanted anymore
+    private val searchId = AtomicInteger()
 
     override fun onConnectionInitiated(mode: Connection.Mode) {
         val message = pendingMessage
@@ -148,9 +164,98 @@ class ConnectionViewModel :
 
         autoAttemptInProgress = true
         lastAutoAttemptAt = SystemClock.elapsedRealtime()
-        pendingMessage = "Reconnecting to ${ReconnectStore.lastWifiName}..."
-        connectionManager.connectWIFI(address, PORT, getDeviceDetails(context, Connection.Mode.WIFI))
+        setState(State.Connecting("Reconnecting to ${ReconnectStore.lastWifiName}..."))
+
+        // If the computer isn't there, it could have got a new address from the router.
+        // Not checked in other networks (e.g. in a cafe): there it can't be the same computer.
+        val phone = getWifiAddress(context)
+        val phoneAddress = phone?.address?.hostAddress
+        val neighbours =
+            if (phoneAddress != null && Ipv4.sameNetwork(address, phoneAddress, phone.prefixLength)) {
+                Ipv4.neighbours(phoneAddress, phone.prefixLength)
+            } else {
+                emptyList()
+            }
+
+        search(getDeviceDetails(context, Connection.Mode.WIFI), address, neighbours) { found, details ->
+            if (found.size == 1) {
+                connectionManager.connectWIFI(found[0].address, PORT, details, found[0])
+            } else {
+                found.forEach { it.close() }
+                onConnectionFailed(Connection.Mode.WIFI)
+            }
+        }
         return true
+    }
+
+    /**
+     * Find the computer in the phone's network and connect to it
+     */
+    @SuppressLint("MissingPermission")
+    fun findComputer(context: Context) {
+        if (state.value !is State.Idle) return
+        val phone = if (hasWifiConnection(context)) getWifiAddress(context) else null
+        val phoneAddress = phone?.address?.hostAddress
+        if (phoneAddress == null) {
+            sendEvent(Event.ComputerNotFound)
+            return
+        }
+
+        setState(State.Connecting("Looking for the computer..."))
+        val neighbours = Ipv4.neighbours(phoneAddress, phone.prefixLength)
+        search(getDeviceDetails(context, Connection.Mode.WIFI), null, neighbours) { found, details ->
+            if (found.size == 1) {
+                connectionManager.connectWIFI(found[0].address, PORT, details, found[0])
+            } else {
+                found.forEach { it.close() }
+                setState(State.Idle)
+                sendEvent(
+                    if (found.isEmpty()) Event.ComputerNotFound
+                    else Event.ChooseComputer(found.map { it.address })
+                )
+            }
+        }
+    }
+
+    /**
+     * @param first Address to try before all the others
+     * @param onFinished Must use or close the found computers. Not called if the search was cancelled.
+     */
+    private fun search(
+        deviceDetails: String,
+        first: String?,
+        others: List<String>,
+        onFinished: (List<FoundComputer>, String) -> Unit
+    ) {
+        val id = searchId.incrementAndGet()
+        // Not in the viewModelScope: the found connections have to be closed even after it is cancelled
+        CoroutineScope(Dispatchers.IO).launch {
+            val firstTimeout = if (others.isEmpty()) ONLY_ADDRESS_TIMEOUT_MS else FIRST_ADDRESS_TIMEOUT_MS
+            val found = first
+                ?.let { ComputerFinder.tryAddress(it, PORT, deviceDetails, firstTimeout) }
+                ?.let { listOf(it) }
+                ?: ComputerFinder.find(others, PORT, deviceDetails)
+
+            if (searchId.get() == id) {
+                onFinished(found, deviceDetails)
+            } else {
+                found.forEach { it.close() }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        searchId.incrementAndGet()
+    }
+
+    /**
+     * Connect to one of the found computers
+     */
+    @SuppressLint("MissingPermission")
+    fun connectTo(context: Context, address: String) {
+        if (state.value !is State.Idle) return
+        connectionManager.connectWIFI(address, PORT, getDeviceDetails(context, Connection.Mode.WIFI))
     }
 
     /**
@@ -207,6 +312,7 @@ class ConnectionViewModel :
         }
         autoAttemptInProgress = false
         lostInBackground = false
+        searchId.incrementAndGet()
         viewModelScope.launch {
             connectionManager.disconnect()
             setState(State.Idle)
@@ -216,6 +322,10 @@ class ConnectionViewModel :
 
     companion object {
         private const val PORT = 6969
+
+        // The last known address answers in milliseconds if it is still valid
+        private const val FIRST_ADDRESS_TIMEOUT_MS = 800
+        private const val ONLY_ADDRESS_TIMEOUT_MS = 3000
 
         // Don't start another automatic reconnect sooner than this after the previous one
         // (prevents a reconnect loop if the server keeps dropping the connection)

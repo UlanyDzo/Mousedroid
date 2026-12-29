@@ -4,6 +4,12 @@
     <string name="connectionFailedWIFI">Make sure the server is open on the computer and you are on the same network.</string>
     <string name="connectionLost">Server stopped responding!</string>
     <string name="connectionFailed">Connection failed!</string>
+    <string name="findComputer">Find computer (WIFI)</string>
+    <string name="findChoose">Choose the computer</string>
+    <string name="findNothingTitle">Computer not found</string>
+    <string name="findNothing">No computer with Mousedroid on in this WIFI network.</string>
+    <string name="findNothingHelp">Open Mousedroid on the computer and connect the phone to the same WIFI.\nMake sure the firewall on the computer lets Mousedroid through (port 6969).</string>
+    <string name="cancel">Cancel</string>
     <string name="scanIp">Scan IP with camera</string>
     <string name="scanHint">Point the camera at the IP address on the computer screen</string>
     <string name="scanFound">Tap your computer\'s address to connect</string>

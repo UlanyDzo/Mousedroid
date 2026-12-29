@@ -18,6 +18,10 @@ Checks:
                                      emulator's virtual scene by the workflow),
                                      the app reads 10.0.2.2 from it, connects
                                      after a tap and saves it on the list.
+  find_nothing / find / find_choice  "Find computer" with 0, 1 and 2 computers
+                                     answering in the network.
+  find_new_address                   the app is opened, the computer isn't at the
+                                     last address anymore -> found by itself.
 
 Usage: e2e_test.py <apk> <label> [--informational]
 Results are printed as GitHub annotations.
@@ -43,6 +47,7 @@ NAMES = {0x01: "LCLICK", 0x02: "RCLICK", DOWN: "DOWN", UP: "UP", MOVE: "MOVE",
 
 packets = []      # (time, bytes) received over UDP
 connections = []  # (time, socket, device details)
+silent = []       # connections closed without sending the device details
 lock = threading.Lock()
 
 
@@ -59,6 +64,8 @@ def tcp_server():
             details = conn.recv(256).decode(errors="replace")
         except Exception:
             details = ""
+        if not details:
+            silent.append(addr)  # the real server crashes in this situation
         conn.settimeout(None)
         with lock:
             connections.append((time.time(), conn, details))
@@ -272,9 +279,9 @@ def analyze_drag(pk):
     return ok, f"moves while held={moves_while_down}, released={'yes' if UP in rest else 'NO'}"
 
 
-def seed_prefs():
+def seed_prefs(address="10.0.2.2"):
     xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
-           '    <string name="wifi_address">10.0.2.2</string>\n'
+           f'    <string name="wifi_address">{address}</string>\n'
            '    <string name="wifi_name">CI-PC</string>\n'
            '    <boolean name="auto_reconnect" value="true" />\n</map>\n')
     b64 = base64.b64encode(xml.encode()).decode()
@@ -365,6 +372,124 @@ def scan_ip(apk):
         return False, str(e)
 
 
+def answering(*addresses):
+    """Only these addresses answer on the Mousedroid port (in the emulator all of them could)."""
+    sh("iptables -N e2e 2>/dev/null; iptables -F e2e")
+    for a in addresses:
+        sh(f"iptables -A e2e -d {a} -j ACCEPT")
+    sh("iptables -A e2e -d 10.0.2.0/24 -j DROP")
+    rule = f"OUTPUT -p tcp --dport {PORT} -j e2e"
+    print("[iptables]", sh(f"iptables -C {rule} 2>/dev/null || iptables -I {rule}; iptables -S e2e").replace("\n", "; "), flush=True)
+
+
+def fresh_start(address=None):
+    """The app without any data (or with the last computer), on the main screen."""
+    sh(f"am force-stop {PKG}")
+    sh(f"pm clear {PKG}")
+    sh(f"pm grant {PKG} android.permission.BLUETOOTH_CONNECT")
+    if address:
+        seed_prefs(address)
+    time.sleep(2)
+    n = len(connections)
+    launch()
+    return n
+
+
+def find_tests(results):
+    def on_touchpad():
+        return "btnLeftClick" in ui_nodes()
+
+    def run(name, test):
+        try:
+            results[name] = test()
+        except RuntimeError as e:
+            screenshot("error_" + name)
+            results[name] = (False, str(e))
+
+    def nothing():
+        answering()
+        # The last computer isn't there either: the app gives up and shows the main screen
+        n = fresh_start("10.0.2.77")
+        time.sleep(12)
+        nodes, bottom = ui_nodes(), screen_size()[1]
+        screenshot("last_computer")
+        last = nodes.get("btnReconnectLast", [0, 0, 0, 0])
+        if last[3] - last[1] < 120 or last[3] >= bottom:
+            return False, f"the button with the last computer doesn't fit: {last}, screen height {bottom}"
+        tap_id("btnFindComputer", 30)
+        shown = wait_for(lambda: "btnOK" in ui_nodes(), 15)
+        screenshot("find_nothing")
+        tap_id("btnOK")
+        return shown and len(connections) == n, f"message shown={shown}, connections={len(connections) - n}"
+
+    def one():
+        answering("10.0.2.2")
+        n = fresh_start()
+        wait_for(lambda: "btnFindComputer" in ui_nodes(), 30)
+        screenshot("main")
+        t0 = time.time()
+        tap_id("btnFindComputer")
+        connected = wait_for(lambda: len(connections) > n, 15, 0.1)
+        took = connections[-1][0] - t0 if connected else -1
+        time.sleep(3)
+        pad = on_touchpad()
+        # Exactly one: the connection opened by the search is the one that is used
+        count = len(connections) - n
+        t1 = time.time()
+        nodes = ui_nodes()
+        if "btnMiddleClick" in nodes:
+            sh("input tap %d %d" % center(nodes["btnMiddleClick"]))
+            time.sleep(1.5)
+        clicks = summarize(packets_since(t1))
+        return connected and pad and count == 1 and "RCLICK" in clicks, \
+            f"connected={connected} ({took:.1f} s after the tap), connections={count}, on touchpad={pad}, middle click -> {clicks}"
+
+    def choice():
+        answering("10.0.2.2")
+        # The second computer: another address that leads to the same server
+        nat = f"OUTPUT -p tcp --dport {PORT} -d 10.0.2.100 -j DNAT --to-destination 10.0.2.2:{PORT}"
+        print("[nat]", sh(f"iptables -t nat -I {nat}"), flush=True)
+        try:
+            return choose_one()
+        finally:
+            sh(f"iptables -t nat -D {nat}")
+
+    def choose_one():
+        n = fresh_start()
+        tap_id("btnFindComputer", 30)
+        wait_for(lambda: "btnLeftClick" in ui_nodes() or len(texts()) >= 2, 15)
+        found = texts()
+        screenshot("find_choice")
+        if "10.0.2.2" not in found or "10.0.2.100" not in found:
+            return False, f"on the screen: {found}"
+        sh("input tap %d %d" % center(found["10.0.2.2"]))
+        time.sleep(4)
+        pad = on_touchpad()
+        return pad and len(connections) - n == 3, f"both shown, on touchpad={pad}, connections={len(connections) - n} (2 found + 1 chosen)"
+
+    def new_address():
+        answering("10.0.2.2")
+        n = fresh_start("10.0.2.77")
+        t0 = time.time()
+        connected = wait_for(lambda: len(connections) > n, 30, 0.2)
+        time.sleep(3)
+        pad = on_touchpad()
+        saved = "10.0.2.2<" in sh(f"run-as {PKG} cat shared_prefs/reconnect.xml")
+        return connected and pad and saved, \
+            f"connected={connected}, {time.time() - t0 - 3:.0f} s after opening the app, on touchpad={pad}, new address remembered={saved}"
+
+    def texts():
+        sh("uiautomator dump /sdcard/ui.xml")
+        xml = sh("cat /sdcard/ui.xml")
+        return {t: [int(v) for v in re.findall(r"-?\d+", b)] for t, b in
+                re.findall(r'<node [^>]*?text="(10\.0\.2\.\d+)"[^>]*?bounds="([^"]*)"', xml)}
+
+    for name, test in (("find_nothing", nothing), ("find", one), ("find_choice", choice), ("find_new_address", new_address)):
+        run(name, test)
+    results["introduced"] = (not silent, f"connections closed without the device details: {len(silent)}")
+    sh("iptables -F e2e")
+
+
 def launch():
     sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1")
 
@@ -395,6 +520,7 @@ def main():
 
     if os.environ.get("E2E_ONLY") == "scan":
         results["scan"] = scan_ip(apk)
+        find_tests(results)
         c = crashes()
         results["no_crash"] = (not c, c.replace("\n", " | "))
         return report(label, results, informational)
@@ -483,6 +609,7 @@ def main():
                             f"reconnected={reconnected}, back on touchpad={on_touchpad}")
 
     results["scan"] = scan_ip(apk)
+    find_tests(results)
 
     c = crashes()
     if c:

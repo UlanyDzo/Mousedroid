@@ -1,5 +1,7 @@
 package com.darusc.mousedroid.scan
 
+import com.darusc.mousedroid.networking.Ipv4
+
 /**
  * Finds the IPv4 address of a computer in text read by the camera,
  * e.g. in the output of "ip a" or in the network settings window.
@@ -30,7 +32,7 @@ object IpTextParser {
         if (phoneAddress == null) return addresses
         return addresses
             .filter { it != phoneAddress }
-            .sortedByDescending { sameNetwork(it, phoneAddress, prefixLength) }
+            .sortedByDescending { Ipv4.sameNetwork(it, phoneAddress, prefixLength) }
     }
 
     /**
@@ -66,12 +68,4 @@ object IpTextParser {
                 (a == 100 && b in 64..127)
         return isPrivate && d != 0 && d != 255
     }
-
-    private fun sameNetwork(first: String, second: String, prefixLength: Int): Boolean {
-        val shift = 32 - prefixLength.coerceIn(1, 32)
-        return (toInt(first) ushr shift) == (toInt(second) ushr shift)
-    }
-
-    private fun toInt(address: String): Int =
-        address.split('.').fold(0) { acc, octet -> (acc shl 8) or octet.toInt() }
 }

@@ -122,4 +122,4 @@ jobs:
           gh release create "plus-${{ github.run_number }}" Mousedroid-plus.apk \
             --target "${{ github.sha }}" \
             --title "Mousedroid+ (build ${{ github.run_number }})" \
-            --notes "Android APK. Works with the original Mousedroid PC server. New: scan the computer's IP address with the camera. Tested on an Android emulator."
+            --notes "Android APK. Works with the original Mousedroid PC server. New: finds the computer in the WIFI network by itself. Tested on an Android emulator."
