@@ -408,7 +408,14 @@ def find_tests(results):
 
     def nothing():
         answering()
-        n = fresh_start()
+        # The last computer isn't there either: the app gives up and shows the main screen
+        n = fresh_start("10.0.2.77")
+        time.sleep(12)
+        nodes, bottom = ui_nodes(), screen_size()[1]
+        screenshot("last_computer")
+        last = nodes.get("btnReconnectLast", [0, 0, 0, 0])
+        if last[3] - last[1] < 120 or last[3] >= bottom:
+            return False, f"the button with the last computer doesn't fit: {last}, screen height {bottom}"
         tap_id("btnFindComputer", 30)
         shown = wait_for(lambda: "btnOK" in ui_nodes(), 15)
         screenshot("find_nothing")
@@ -438,14 +445,21 @@ def find_tests(results):
             f"connected={connected} ({took:.1f} s after the tap), connections={count}, on touchpad={pad}, middle click -> {clicks}"
 
     def choice():
-        answering("10.0.2.2", "10.0.2.100")
+        answering("10.0.2.2")
+        # The second computer: another address that leads to the same server
+        nat = f"OUTPUT -p tcp --dport {PORT} -d 10.0.2.100 -j DNAT --to-destination 10.0.2.2:{PORT}"
+        print("[nat]", sh(f"iptables -t nat -I {nat}"), flush=True)
+        try:
+            return choose_one()
+        finally:
+            sh(f"iptables -t nat -D {nat}")
+
+    def choose_one():
         n = fresh_start()
         tap_id("btnFindComputer", 30)
         wait_for(lambda: "btnLeftClick" in ui_nodes() or len(texts()) >= 2, 15)
         found = texts()
         screenshot("find_choice")
-        if on_touchpad():
-            return None, "this emulator's network has only one address that leads to the server"
         if "10.0.2.2" not in found or "10.0.2.100" not in found:
             return False, f"on the screen: {found}"
         sh("input tap %d %d" % center(found["10.0.2.2"]))
