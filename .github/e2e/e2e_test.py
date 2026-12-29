@@ -22,6 +22,8 @@ Checks:
                                      answering in the network.
   find_new_address                   the app is opened, the computer isn't at the
                                      last address anymore -> found by itself.
+  network_not_ready                  the network starts to work a moment after
+                                     the app was opened.
 
 Usage: e2e_test.py <apk> <label> [--informational]
 Results are printed as GitHub annotations.
@@ -478,16 +480,36 @@ def find_tests(results):
         return connected and pad and saved, \
             f"connected={connected}, {time.time() - t0 - 3:.0f} s after opening the app, on touchpad={pad}, new address remembered={saved}"
 
+    def network_not_ready():
+        # Every attempt fails immediately until the app has looked around once
+        sh("iptables -N e2e 2>/dev/null; iptables -F e2e; iptables -A e2e -p tcp -j REJECT --reject-with tcp-reset")
+        adb("logcat", "-c")
+        n = fresh_start("10.0.2.2")
+        sh("for i in $(seq 200); do logcat -d -s Mousedroid | grep -q Search: && break; sleep 0.1; done; iptables -F e2e")
+        early = len(connections) - n
+        connected = wait_for(lambda: len(connections) > n, 10, 0.2)
+        time.sleep(2)
+        log = [l.split("Mousedroid: ")[-1] for l in adb("logcat", "-d", "-s", "Mousedroid").splitlines() if "Search:" in l]
+        return connected and early == 0 and len(log) >= 2, f"connected={connected} after {len(log)} attempts: {log}"
+
     def texts():
         sh("uiautomator dump /sdcard/ui.xml")
         xml = sh("cat /sdcard/ui.xml")
         return {t: [int(v) for v in re.findall(r"-?\d+", b)] for t, b in
                 re.findall(r'<node [^>]*?text="(10\.0\.2\.\d+)"[^>]*?bounds="([^"]*)"', xml)}
 
-    for name, test in (("find_nothing", nothing), ("find", one), ("find_choice", choice), ("find_new_address", new_address)):
+    for name, test in (("find_nothing", nothing), ("find", one), ("find_choice", choice), ("find_new_address", new_address),
+                       ("network_not_ready", network_not_ready)):
         run(name, test)
     results["introduced"] = (not silent, f"connections closed without the device details: {len(silent)}")
     sh("iptables -F e2e")
+
+
+def diagnose(name):
+    log = [l for l in adb("logcat", "-d").splitlines()
+           if re.search(r"Mousedroid|" + PKG + r"|ANR in|FATAL|monkey", l)]
+    print(f"[{name}] log:\n" + "\n".join(log[-60:])[-9000:], flush=True)
+    screenshot(name + "_failed")
 
 
 def launch():
@@ -536,6 +558,7 @@ def main():
 
     if not wait_for(lambda: len(connections) >= 1, 45):
         print(sh("dumpsys connectivity | grep -i -m5 'NetworkAgentInfo'"))
+        diagnose("connect")
         results["connect"] = (False, "app did not connect to the server")
         return report(label, results, informational)
     results["connect"] = (True, connections[0][2])
