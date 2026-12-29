@@ -14,11 +14,16 @@ Checks:
   reconnect                          app goes to background, server drops the
                                      connection, app is reopened -> it connects
                                      again by itself and stays on the touchpad.
+  scan                               the camera sees ip-poster.png (put in the
+                                     emulator's virtual scene by the workflow),
+                                     the app reads 10.0.2.2 from it, connects
+                                     after a tap and saves it on the list.
 
 Usage: e2e_test.py <apk> <label> [--informational]
 Results are printed as GitHub annotations.
 """
 import base64
+import io
 import json
 import re
 import socket
@@ -274,6 +279,85 @@ def seed_prefs():
     return sh(f"run-as {PKG} sh -c 'mkdir -p shared_prefs && echo {b64} | base64 -d > shared_prefs/reconnect.xml && ls -l shared_prefs'")
 
 
+def ui_texts(rid):
+    """[(text, bounds)] of all the views with this id."""
+    sh("uiautomator dump /sdcard/ui.xml")
+    xml = sh("cat /sdcard/ui.xml")
+    return [(m[0], [int(v) for v in re.findall(r"-?\d+", m[1])]) for m in
+            re.findall(r'<node [^>]*?text="([^"]*)"[^>]*?resource-id="[^"]*:id/' + rid + r'"[^>]*?bounds="([^"]*)"', xml)]
+
+
+def screenshot(name):
+    """Put a small screenshot in the log as base64 (SHOT <name> <part>)."""
+    try:
+        from PIL import Image
+        png = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout
+        img = Image.open(io.BytesIO(png)).convert("RGB")
+        img.thumbnail((540, 1170))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=70)
+        data = base64.b64encode(buf.getvalue()).decode()
+        for i in range(0, len(data), 4000):
+            print(f"SHOT {name} {data[i:i + 4000]}", flush=True)
+    except Exception as e:
+        print(f"[screenshot] {name}: {e}", flush=True)
+
+
+def tap_id(rid, timeout=20):
+    """Wait for a view and tap it."""
+    found = {}
+
+    def look():
+        found.update(ui_nodes())
+        return rid in found
+
+    if not wait_for(look, timeout):
+        raise RuntimeError(f"{rid} not on the screen: {sorted(ui_nodes())}")
+    time.sleep(0.5)
+    sh("input tap %d %d" % center(ui_nodes().get(rid, found[rid])))
+
+
+def scan_ip(apk):
+    """Fresh install, screen like on a real phone, camera permission not granted yet."""
+    adb("uninstall", PKG)
+    sh("wm size 1080x2340; wm density 480")
+    adb("install", apk)
+    sh(f"pm grant {PKG} android.permission.BLUETOOTH_CONNECT")
+    time.sleep(3)
+    launch()
+    n0 = len(connections)
+    try:
+        tap_id("btnConnectSV", 30)
+        tap_id("btnAddDevice")  # the old way still opens
+        time.sleep(1)
+        tap_id("cancelAdd")
+        time.sleep(1)
+        screenshot("list")
+        tap_id("btnScanIp")
+        tap_id("permission_allow_foreground_only_button")
+        time.sleep(3)
+        screenshot("camera")
+        if not wait_for(lambda: ui_texts("btnScannedAddress"), 45, 1):
+            screenshot("not_found")
+            return False, "the address was not found in the camera image"
+        screenshot("found")
+        found = ui_texts("btnScannedAddress")
+        if [t for t, _ in found] != ["10.0.2.2"]:
+            return False, f"found {found}"
+        sh("input tap %d %d" % center(found[0][1]))
+        connected = wait_for(lambda: len(connections) > n0, 20)
+        time.sleep(3)
+        on_touchpad = "btnLeftClick" in ui_nodes()
+        screenshot("connected")
+        saved = sh(f"run-as {PKG} cat shared_prefs/devices.xml")
+        is_saved = '<string name="Scanned computer">10.0.2.2</string>' in saved
+        return (connected and on_touchpad and is_saved,
+                f"read 10.0.2.2, connected={connected}, on touchpad={on_touchpad}, saved on the list={is_saved}")
+    except RuntimeError as e:
+        screenshot("error")
+        return False, str(e)
+
+
 def launch():
     sh(f"monkey -p {PKG} -c android.intent.category.LAUNCHER 1")
 
@@ -384,6 +468,8 @@ def main():
     on_touchpad = "btnLeftClick" in ui_nodes()
     results["reconnect"] = (reconnected and on_touchpad,
                             f"reconnected={reconnected}, back on touchpad={on_touchpad}")
+
+    results["scan"] = scan_ip(apk)
 
     c = crashes()
     if c:

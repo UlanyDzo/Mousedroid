@@ -50,6 +50,9 @@ class ConnectionViewModel :
     @Volatile private var lastAutoAttemptAt = 0L
     @Volatile private var pendingMessage: String? = null
 
+    /** Set while the user is choosing another computer (scanning its IP address) */
+    var autoReconnectPaused = false
+
     override fun onConnectionInitiated(mode: Connection.Mode) {
         val message = pendingMessage
             ?: if (mode == Connection.Mode.BLUETOOTH) "Waiting for bluetooth connection..." else "Connecting..."
@@ -118,7 +121,7 @@ class ConnectionViewModel :
     fun onAppForeground() {
         inForeground = true
 
-        if (state.value is State.Idle && ReconnectStore.autoReconnect) {
+        if (state.value is State.Idle && ReconnectStore.autoReconnect && !autoReconnectPaused) {
             val started = tryAutoReconnect()
             if (!started && lostInBackground) {
                 // Can't reconnect (e.g. phone is not on WIFI) -> go back to the main screen

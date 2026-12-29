@@ -78,6 +78,16 @@ class DeviceListViewModel(
         updateState()
     }
 
+    /**
+     * Save an address scanned with the camera, unless it is already on the list.
+     * There is only one such entry, so old addresses don't pile up when the computer gets a new one.
+     */
+    fun addScanned(address: String) {
+        if (state.value.devices.none { it.second == address }) {
+            add(SCANNED_NAME, address)
+        }
+    }
+
     fun remove(name: String) {
         sharedPreferences?.edit { remove(name) }
         updateState()
@@ -106,5 +116,9 @@ class DeviceListViewModel(
             }
             setState(State(devices))
         }
+    }
+
+    companion object {
+        const val SCANNED_NAME = "Scanned computer"
     }
 }
