@@ -29,6 +29,18 @@ class IpTextParserTest {
     }
 
     @Test
+    fun handlesOneReadTwice() {
+        // Real readings of a terminal font (DejaVu Sans Mono)
+        assertFound("inet l10.0.2. 2/24", "10.0.2.2")
+        assertFound("inet l0.0.0.111/24", "10.0.0.111")
+        assertFound("inet 192. 168. 100.117/24", "192.168.100.117")
+        assertFound("inet l192.168.1.15/24", "192.168.1.15")
+        // Can't be told apart, so both are offered
+        assertFound("192.168.1.l15", "192.168.1.15", "192.168.1.115")
+        assertFound("192.168.1.l104", "192.168.1.104")
+    }
+
+    @Test
     fun skipsWhatIsNotAComputerAddress() {
         assertFound("DNS 8.8.8.8")
         assertFound("Linux 6.8.0.41-generic")

@@ -8,7 +8,7 @@ object IpTextParser {
 
     // Text recognition easily mixes up 0/O and 1/l/I/|, reads a dot as a comma
     // or adds a space next to it
-    private const val OCTET = "[0-9OolI|]{1,3}"
+    private const val OCTET = "[0-9OolI|]{1,4}"
     private const val DOT = " ?[.,·] ?"
 
     // Must not be a part of a longer number. A letter right after the last digit is
@@ -17,7 +17,7 @@ object IpTextParser {
 
     fun findAddresses(line: String): List<String> =
         ADDRESS.findAll(line)
-            .mapNotNull { toAddress(it.value) }
+            .flatMap { toAddresses(it.value) }
             .filter { isComputerAddress(it) }
             .distinct()
             .toList()
@@ -33,14 +33,25 @@ object IpTextParser {
             .sortedByDescending { sameNetwork(it, phoneAddress, prefixLength) }
     }
 
-    private fun toAddress(match: String): String? {
-        val octets = match.split('.', ',', '·').map { part ->
-            part.trim()
-                .replace(Regex("[Oo]"), "0")
-                .replace(Regex("[lI|]"), "1")
-                .toInt()
-        }
-        return if (octets.all { it <= 255 }) octets.joinToString(".") else null
+    /**
+     * Usually one address. More if the text can be understood in different ways,
+     * the user then picks the one that is on the computer's screen.
+     */
+    private fun toAddresses(match: String): List<String> =
+        match.split('.', ',', '·')
+            .map { octetReadings(it.trim()) }
+            .fold(listOf("")) { starts, readings ->
+                starts.flatMap { start -> readings.map { if (start.isEmpty()) "$it" else "$start.$it" } }
+            }
+
+    private fun octetReadings(text: String): List<Int> {
+        val octet = text.replace(Regex("[Oo]"), "0")
+        // A "1" with serifs (terminal fonts) is sometimes read twice: 10 -> l10
+        val readTwice = octet.replace(Regex("[lI|]1|1[lI|]"), "1")
+        return listOf(readTwice, octet)
+            .map { it.replace(Regex("[lI|]"), "1").toInt() }
+            .distinct()
+            .filter { it <= 255 }
     }
 
     /**

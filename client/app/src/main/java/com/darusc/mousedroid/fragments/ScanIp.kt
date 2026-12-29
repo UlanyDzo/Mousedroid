@@ -215,7 +215,7 @@ class ScanIp : Fragment() {
             }
         }
 
-        val found = votes.addFrame(addresses)?.takeIf { false } ?: return
+        val found = votes.addFrame(addresses) ?: return
         votes.clear()
         paused = true
         activity?.runOnUiThread { showAddresses(found) }
@@ -273,6 +273,6 @@ class ScanIp : Fragment() {
         const val RESULT_KEY = "scanned_ip"
         const val RESULT_ADDRESS = "address"
 
-        private const val MAX_RESULTS = 3
+        private const val MAX_RESULTS = 4
     }
 }

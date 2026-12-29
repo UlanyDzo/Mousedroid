@@ -15,9 +15,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [ 33, 35 ]
+        include:
+          - api: 33
+            only: ''
+          # Newer Android: only the camera scan
+          - api: 36
+            only: scan
     env:
-      E2E_ONLY: scan
+      E2E_ONLY: ${{ matrix.only }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -65,7 +70,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene -no-snapshot
           # Hang a picture with an IP address right in front of the emulated camera
           pre-emulator-launch-script: |
-            cp .github/e2e/fonts-${{ matrix.api }}.png $ANDROID_HOME/emulator/resources/ip-poster.png
+            cp .github/e2e/ip-poster.png $ANDROID_HOME/emulator/resources/ip-poster.png
             printf '\nposter ip\nsize 2 2\nposition 0 0 -1.9\nrotation 0 0 0\ndefault ip-poster.png\n' >> $ANDROID_HOME/emulator/resources/Toren1BD.posters
             cat $ANDROID_HOME/emulator/resources/Toren1BD.posters
           script: python3 .github/e2e/e2e_test.py client/app/build/outputs/apk/debug/app-debug.apk api${{ matrix.api }}
@@ -99,6 +104,14 @@ jobs:
           grep -E '^e: |error:|FAILURE|What went wrong' -A2 build.log | head -40 | while IFS= read -r line; do
             echo "::error::${line}"
           done
+
+      # Any branch other than plus: only an artifact, nothing is released
+      - uses: actions/upload-artifact@v4
+        if: github.ref != 'refs/heads/plus'
+        with:
+          name: Mousedroid-plus-test
+          path: client/app/build/outputs/apk/release/app-release.apk
+          retention-days: 3
 
       - name: Publish release
         if: github.ref == 'refs/heads/plus'

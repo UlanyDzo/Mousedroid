@@ -6,7 +6,7 @@
     <string name="connectionFailed">Connection failed!</string>
     <string name="scanIp">Scan IP with camera</string>
     <string name="scanHint">Point the camera at the IP address on the computer screen</string>
-    <string name="scanFound">Tap the address to connect</string>
+    <string name="scanFound">Tap your computer\'s address to connect</string>
     <string name="scanAgain">Scan again</string>
     <string name="scanPermission">Camera access is needed to scan the IP address</string>
     <string name="scanAllowCamera">Allow camera</string>
