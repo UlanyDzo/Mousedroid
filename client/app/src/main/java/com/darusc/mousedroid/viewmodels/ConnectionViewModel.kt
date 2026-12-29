@@ -21,6 +21,7 @@ import com.darusc.mousedroid.networking.hasUsbConnection
 import com.darusc.mousedroid.networking.hasWifiConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -232,11 +233,28 @@ class ConnectionViewModel :
         // Not in the viewModelScope: the found connections have to be closed even after it is cancelled
         CoroutineScope(Dispatchers.IO).launch {
             val firstTimeout = if (others.isEmpty()) ONLY_ADDRESS_TIMEOUT_MS else FIRST_ADDRESS_TIMEOUT_MS
-            val found = first
-                ?.let { ComputerFinder.tryAddress(it, PORT, deviceDetails, firstTimeout) }
-                ?.let { listOf(it) }
-                ?: ComputerFinder.find(others, PORT, deviceDetails)
-            Log.d("Mousedroid", "Search: last=$first, checked ${others.size} others, found ${found.map { it.address }}")
+
+            fun lookOnce(): List<FoundComputer> {
+                val start = SystemClock.elapsedRealtime()
+                val found = first
+                    ?.let { ComputerFinder.tryAddress(it, PORT, deviceDetails, firstTimeout) }
+                    ?.let { listOf(it) }
+                    ?: ComputerFinder.find(others, PORT, deviceDetails)
+                Log.d(
+                    "Mousedroid", "Search: last=$first, others=${others.size}, " +
+                            "found ${found.map { it.address }} in ${SystemClock.elapsedRealtime() - start} ms"
+                )
+                return found
+            }
+
+            val start = SystemClock.elapsedRealtime()
+            var found = lookOnce()
+            // Unused addresses don't answer at all. If all the attempts failed at once,
+            // the network isn't ready yet (e.g. the phone has just been woken up).
+            if (found.isEmpty() && SystemClock.elapsedRealtime() - start < QUICK_FAILURE_MS) {
+                delay(QUICK_FAILURE_MS)
+                if (searchId.get() == id) found = lookOnce()
+            }
 
             if (searchId.get() == id) {
                 onFinished(found, deviceDetails)
@@ -328,6 +346,7 @@ class ConnectionViewModel :
         // The last known address answers in milliseconds if it is still valid
         private const val FIRST_ADDRESS_TIMEOUT_MS = 800
         private const val ONLY_ADDRESS_TIMEOUT_MS = 3000
+        private const val QUICK_FAILURE_MS = 1000L
 
         // Don't start another automatic reconnect sooner than this after the previous one
         // (prevents a reconnect loop if the server keeps dropping the connection)

@@ -497,20 +497,26 @@ def diagnose(name):
     screenshot(name + "_failed")
 
 
-def stress():
-    """Open the app again and again, it must connect to the last computer every time."""
-    times, failed = [], 0
+def stress(apk):
+    """Open the app right after it was installed, before Android gives it the access
+    to the network. It must connect to the last computer every time."""
+    times, failed, retried = [], 0, 0
     for i in range(25):
         adb("logcat", "-c")
-        n = fresh_start("10.0.2.2")
+        adb("uninstall", PKG)
+        n = len(connections)
+        adb("install", "-g", apk)
+        seed_prefs()
+        launch()
         t0 = time.time()
         if wait_for(lambda: len(connections) > n, 12, 0.1):
             times.append(round(connections[-1][0] - t0, 1))
         else:
             failed += 1
             diagnose(f"stress{i}")
+        retried += adb("logcat", "-d", "-s", "Mousedroid").count("Search:") > 1
         time.sleep(1)
-    return failed == 0, f"{len(times)}/25 connected, seconds after opening: {times}"
+    return failed == 0, f"{len(times)}/25 connected, {retried} needed the second attempt, seconds after opening: {times}"
 
 
 def launch():
@@ -565,7 +571,7 @@ def main():
     results["connect"] = (True, connections[0][2])
     time.sleep(3)
     if os.environ.get("E2E_ONLY") == "stress":
-        results["stress"] = stress()
+        results["stress"] = stress(apk)
         return report(label, results, informational)
 
     nodes = ui_nodes()
