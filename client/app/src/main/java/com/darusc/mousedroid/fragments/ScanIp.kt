@@ -227,8 +227,13 @@ class ScanIp : Fragment() {
         val uprightWidth = if (rotation % 180 == 0) image.width else image.height
 
         val text = Tasks.await(recognizer.process(InputImage.fromBitmap(image.toBitmap(), rotation)))
-        return text.textBlocks
-            .flatMap { it.lines }
+        val lines = text.textBlocks.flatMap { it.lines }
+        // Off unless enabled over adb: setprop log.tag.Mousedroid VERBOSE
+        if (Log.isLoggable(TAG, Log.VERBOSE)) {
+            Log.v(TAG, "Scan ${image.width}x${image.height} rotated $rotation: " +
+                    lines.joinToString { "\"${it.text}\" ${it.boundingBox?.toShortString()}" })
+        }
+        return lines
             // The end of a line that touches the edge can be cut off: 192.168.1.15 -> 192.168.1.1
             .filter { line -> (line.boundingBox?.right ?: 0) < uprightWidth * 0.98 }
             .flatMap { IpTextParser.findAddresses(it.text) }

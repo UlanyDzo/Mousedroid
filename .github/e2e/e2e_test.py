@@ -325,6 +325,7 @@ def scan_ip(apk):
     sh("wm size 1080x2340; wm density 480")
     adb("install", apk)
     sh(f"pm grant {PKG} android.permission.BLUETOOTH_CONNECT")
+    sh("setprop log.tag.Mousedroid VERBOSE")
     time.sleep(3)
     launch()
     n0 = len(connections)
@@ -343,11 +344,7 @@ def scan_ip(apk):
         # The text recognition needs a while to start on a slow emulator
         if not wait_for(lambda: ui_texts("btnScannedAddress"), SCAN_TIMEOUT, 1):
             screenshot("not_found")
-            pid = sh(f"pidof {PKG}").strip()
-            print("[scan] app log:\n" + "\n".join(adb("logcat", "-d", f"--pid={pid}").splitlines()[-60:]), flush=True)
-            print("[scan] system log:\n" + "\n".join(l for l in adb("logcat", "-d").splitlines()
-                  if re.search(r"neural|nnapi|servicemanager|tflite|DEBUG|lowmem|Manager :|native ", l))[-6000:], flush=True)
-            print("[scan] threads:\n" + sh(f"top -H -b -n 1 -p {pid} | head -20; uptime"), flush=True)
+            print("[scan] app log:\n" + "\n".join(adb("logcat", "-d", "-s", "Mousedroid").splitlines()[-40:]), flush=True)
             return False, "the address was not found in the camera image"
         print(f"[scan] address found after {time.time() - t0:.0f} s", flush=True)
         screenshot("found")

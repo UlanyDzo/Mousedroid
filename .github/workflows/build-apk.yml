@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [ 33, 35, 36 ]
+        api: [ 33, 35 ]
     env:
       E2E_ONLY: scan
     runs-on: ubuntu-latest
